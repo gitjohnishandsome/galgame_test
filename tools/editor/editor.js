@@ -4,7 +4,7 @@
 const $ = s => document.querySelector(s);
 const POS = ['left', 'center', 'right'];
 const POS_NAME = { left: '左', center: '中', right: '右' };
-const DIRS = { bg: '/assets/bg/', cg: '/assets/cg/', chars: '/assets/chars/', bgm: '/assets/bgm/', se: '/assets/se/' };
+const DIRS = { bg: '/assets/bg/', cg: '/assets/cg/', chars: '/assets/chars/', bgm: '/assets/bgm/', se: '/assets/se/', voice: '/assets/voice/' };
 const url = (dir, name) => DIRS[dir] + name.split('/').map(encodeURIComponent).join('/');
 
 let cfg, chars = {}, assets = {};
@@ -105,6 +105,15 @@ const setBg = n => apply(`@bg ${n}${bgMode ? ' ' + bgMode : ''}`, c => c.name ==
 const setCg = n => apply(`@cg ${n}`, c => c.name === 'cg');
 const setPic = (n, pos) => apply(`@pic ${n}${pos && pos !== 'center' ? ' ' + pos : ''}`, c => c.name === 'pic');
 let bgmFade = '';    // 音樂漸變秒數（留空 = 使用預設）
+const setVoice = n => apply(`@voice ${n}`, c => c.name === 'voice');
+// 這一句目前套用的語音：往上找「上一句台詞之後、這一句之前」那一段裡的 @voice（有幾個取最後一個；@voice off 視為沒有）
+function voiceAt(j) {
+  let b = j;
+  while (b > 0 && (kinds[b - 1] === 'cmd' || kinds[b - 1] === 'blank' || kinds[b - 1] === 'comment')) b--;
+  let found = null;
+  for (let k = b; k < j; k++) if (kinds[k] === 'cmd') { const c = parseCmd(lines[k]); if (c.name === 'voice') found = { line: k, name: c.args[0] && c.args[0] !== 'off' ? c.args[0] : null }; }
+  return found;
+}
 const setBgm = n => apply(`@bgm ${n}${bgmFade !== '' ? ' ' + bgmFade : ''}`, c => c.name === 'bgm');
 const addSe = n => mutate(() => { const j = displayIndex(sel); lines.splice(j, 0, `@se ${n}`); sel = j + 1; });
 function showSprite(char, expr, pos) {
@@ -628,6 +637,8 @@ function renderChips() {
   box.appendChild(chip('CG', V.cg, [['✕', '收起 CG', () => apply('@cg off', c => c.name === 'cg')]]));
   box.appendChild(chip('直式插圖', V.pic && `${V.pic.name}（${POS_NAME[V.pic.pos] || V.pic.pos}）`, [['✕', '收起插圖', () => apply('@pic off', c => c.name === 'pic')]]));
   box.appendChild(chip('音樂', V.bgm, [['✕', '停止音樂', () => apply('@bgm off', c => c.name === 'bgm')]]));
+  const vc = voiceAt(j);
+  box.appendChild(chip('語音', vc && vc.name, [['✕', '移除這一句的語音', () => deleteLine(vc.line)]]));
   for (const p of POS) {
     const sp = V.spr[p];
     const idx = POS.indexOf(p);
@@ -662,7 +673,7 @@ addEventListener('message', e => {
 addEventListener('resize', fitPreview);
 
 // ---------- 素材面板 ----------
-const TABS = [['bg', '背景'], ['cg', 'CG／插圖'], ['chars', '立繪'], ['bgm', '音樂'], ['se', '音效']];
+const TABS = [['bg', '背景'], ['cg', 'CG／插圖'], ['chars', '立繪'], ['bgm', '音樂'], ['se', '音效'], ['voice', '語音']];
 let player = null, playingName = null;
 function stopPlayer() { if (player) { player.pause(); player = null; playingName = null; } }
 function previewAudio(dir, name, btn) {
@@ -776,12 +787,22 @@ function renderAssets() {
       const b = document.createElement('button'); b.textContent = '套用'; b.onclick = () => apply(`@bgm off${bgmFade !== '' ? ' ' + bgmFade : ''}`, c => c.name === 'bgm');
       off.appendChild(b); box.appendChild(off);
     }
-    if (!list.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = '這個資料夾還沒有檔案'; box.appendChild(d); }
+    if (dir === 'voice') {
+      const nt = document.createElement('div'); nt.className = 'muted'; nt.style.margin = '2px 2px 8px';
+      nt.textContent = '先選好左邊的那一句台詞，再按「套用」，會在這一句前面寫入 @voice 檔名；玩家點下一句時語音會自動停止。';
+      box.appendChild(nt);
+      const off = document.createElement('div'); off.className = 'row';
+      off.innerHTML = '<span class="nm">這一句不要語音／提前停止（@voice off）</span>';
+      const b = document.createElement('button'); b.textContent = '套用'; b.onclick = () => apply('@voice off', c => c.name === 'voice');
+      off.appendChild(b); box.appendChild(off);
+    }
+    const curVoice = dir === 'voice' ? (voiceAt(displayIndex(sel)) || {}).name : null;
+    if (!list.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = dir === 'voice' ? '還沒有語音檔。按上面的「＋匯入」，或把檔案放進 assets/voice/。' : '這個資料夾還沒有檔案'; box.appendChild(d); }
     list.forEach(a => {
-      const r = document.createElement('div'); r.className = 'row' + (dir === 'bgm' && V.bgm === a.name ? ' cur' : '');
-      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = `${a.name}（${(a.size / 1024 / 1024).toFixed(2)} MB）`;
+      const r = document.createElement('div'); r.className = 'row' + ((dir === 'bgm' && V.bgm === a.name) || (dir === 'voice' && curVoice === a.name) ? ' cur' : '');
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = dir === 'voice' ? `${a.name}（${(a.size / 1024).toFixed(0)} KB）` : `${a.name}（${(a.size / 1024 / 1024).toFixed(2)} MB）`;
       const p = document.createElement('button'); p.className = 'play'; p.textContent = '▶'; p.title = '試聽'; p.onclick = () => previewAudio(dir, a.name, p);
-      const ap = document.createElement('button'); ap.textContent = '套用'; ap.onclick = () => (dir === 'bgm' ? setBgm(a.name) : addSe(a.name));
+      const ap = document.createElement('button'); ap.textContent = '套用'; ap.onclick = () => (dir === 'bgm' ? setBgm(a.name) : dir === 'voice' ? setVoice(a.name) : addSe(a.name));
       r.append(nm, p, ap); box.appendChild(r);
     });
   }
@@ -844,6 +865,7 @@ async function uploadAudio(dir, files) {
     try {
       await api(`/api/upload?dir=${dir}&name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
       ok++;
+      if (dir === 'voice' && f.size > 1024 * 1024) errs.push(`「${f.name}」有 ${(f.size / 1024 / 1024).toFixed(1)} MB，語音偏大，建議壓成 64kbps 的單聲道 MP3`);
       if (dir === 'bgm' && f.size > 5 * 1024 * 1024) errs.push(`「${f.name}」有 ${(f.size / 1024 / 1024).toFixed(1)} MB，偏大，建議壓成 128kbps 的 MP3，可以加快載入`);
     } catch (e) { errs.push(`「${f.name}」匯入失敗：${e.message}`); }
   }
@@ -864,11 +886,11 @@ function importBar(dir) {
 }
 (() => {
   const box = $('#assets');
-  box.addEventListener('dragover', e => { if (tab === 'bgm' || tab === 'se') { e.preventDefault(); box.classList.add('drop'); } });
+  box.addEventListener('dragover', e => { if (tab === 'bgm' || tab === 'se' || tab === 'voice') { e.preventDefault(); box.classList.add('drop'); } });
   box.addEventListener('dragleave', () => box.classList.remove('drop'));
   box.addEventListener('drop', e => {
     box.classList.remove('drop');
-    if (tab !== 'bgm' && tab !== 'se') return;
+    if (tab !== 'bgm' && tab !== 'se' && tab !== 'voice') return;
     e.preventDefault();
     if (e.dataTransfer && e.dataTransfer.files.length) uploadAudio(tab, e.dataTransfer.files);
   });
