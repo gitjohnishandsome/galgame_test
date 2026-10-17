@@ -207,7 +207,14 @@ def chapter_report():
                 continue
             cmd, args = m.group(1), m.group(2).split()
             if cmd in dirs and args and args[0] != "off":
-                files.add(ASSETS / dirs[cmd] / args[0])
+                # 檔名可以含空白：把尾巴的選項（loop、秒數、cut、left…）拿掉，剩下的就是檔名
+                opt = {"bg": r"^(fade|cut|black)$", "pic": r"^(left|center|right|above)$", "bgm": r"^\d+(\.\d+)?$", "se": r"^(loop|\d+(\.\d+)?)$"}.get(cmd, r"^$")
+                end = len(args)
+                while end > 1 and re.match(opt, args[end - 1]):
+                    end -= 1
+                files.add(ASSETS / dirs[cmd] / " ".join(args[:end]))
+            elif cmd == "se" and args and args[0] == "off":
+                pass
             elif cmd == "show" and len(args) >= 2 and args[0] in chars:
                 sp = chars[args[0]].get("sprites", {}).get(args[1])
                 if sp:

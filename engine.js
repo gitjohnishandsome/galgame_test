@@ -44,6 +44,25 @@ async function loadChapter(id) {
   return cache[id];
 }
 
+// 指令裡的檔名可以含空白、括號（下載來的音效常常這樣）：@se My Rain (Free).wav loop
+// 做法：把檔名後面的「選項」（loop、秒數、cut、left…）拿掉，剩下的就是檔名，空白與括號轉成網址用的 %20 %28 %29，
+// 之後所有地方都當一個沒有空白的檔名使用
+const FILE_OPT = { bg: /^(fade|cut|black)$/, cg: /^$/, pic: /^(left|center|right|above)$/, bgm: /^\d+(\.\d+)?$/, se: /^(loop|\d+(\.\d+)?)$/, voice: /^$/ };
+const encName = s => s.replace(/ /g, '%20').replace(/\(/g, '%28').replace(/\)/g, '%29');
+function normArg(cmd, arg) {
+  if (!(cmd in FILE_OPT) || !arg) return arg;
+  const toks = arg.split(/\s+/);
+  if (cmd === 'se' && toks[0] === 'off') {                       // @se off [檔名] [秒數]
+    let end = toks.length; while (end > 1 && /^\d+(\.\d+)?$/.test(toks[end - 1])) end--;
+    const name = toks.slice(1, end).join(' ');
+    return ['off', ...(name ? [encName(name)] : []), ...toks.slice(end)].join(' ');
+  }
+  if (toks[0] === 'off') return arg;                              // @cg off、@pic off、@bgm off [秒數]、@voice off
+  let end = toks.length;
+  while (end > 1 && FILE_OPT[cmd].test(toks[end - 1])) end--;
+  return [encName(toks.slice(0, end).join(' ')), ...toks.slice(end)].join(' ');
+}
+
 function parse(text) {
   const ops = [], labels = {};
   const lines = text.split(/\r?\n/);
@@ -54,7 +73,7 @@ function parse(text) {
     if (line[0] === '@') {
       const m = line.match(/^@(\w+)\s*(.*)$/);
       if (!m) continue;
-      const cmd = m[1], arg = m[2].trim(), li = i;
+      const cmd = m[1], arg = normArg(m[1], m[2].trim()), li = i;
       if (cmd === 'choice') {
         const opts = [];
         while (++i < lines.length) {
