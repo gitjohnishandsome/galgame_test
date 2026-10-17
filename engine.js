@@ -461,12 +461,34 @@ function syncLoops(wanted) {
   wanted.forEach(n => startSeLoop(n, 0.3));
 }
 
+// 一次性音效：記下「正在播放」的，之後可以用 @se off 檔名 提前停止（淡出）
+const seOnce = new Set();                       // { name, el, gain, level, timer }
 function playSe(n) {
   if (EDITOR) return;
   const a = new Audio(DIR.se + n);
-  if (actx && seGain) { try { actx.createMediaElementSource(a).connect(seGain); seGain.gain.value = seVol(); } catch (e) { a.volume = seVol(); } }
-  else a.volume = seVol();
+  const rec = { name: n, el: a, gain: null, level: 1, timer: null };
+  if (actx && seGain) {
+    try { const g = actx.createGain(); actx.createMediaElementSource(a).connect(g); g.connect(seGain); seGain.gain.value = seVol(); rec.gain = g; }
+    catch (e) { a.volume = seVol(); }
+  } else a.volume = seVol();
+  seOnce.add(rec);
+  a.onended = () => { clearInterval(rec.timer); seOnce.delete(rec); };
   a.play().catch(() => {});
+}
+// name 不給 = 停止全部正在播放的一次性音效；ms 毫秒淡出（0 = 立刻停）
+function stopSeOnce(name, ms) {
+  [...seOnce].filter(r => !name || r.name === name).forEach(r => {
+    clearInterval(r.timer);
+    const done = () => { clearInterval(r.timer); r.el.pause(); seOnce.delete(r); };
+    if (ms <= 0) { done(); return; }
+    const from = r.level, t0 = performance.now();
+    r.timer = setInterval(() => {
+      const k = Math.min(1, (performance.now() - t0) / ms);
+      r.level = from * (1 - k);
+      if (r.gain) r.gain.gain.value = r.level; else r.el.volume = Math.min(1, seVol() * r.level);
+      if (k >= 1) done();
+    }, 30);
+  });
 }
 function setMute(m) {
   muted = m; LS.set('mute', m);
@@ -513,6 +535,7 @@ function exec(op) {
       if (a[0] === 'off') {
         const nm = a.slice(1).find(x => x && isNaN(x)), sc = num(a.slice(1).find(x => x !== '' && !isNaN(x)));
         stopSeLoop(nm, sc);
+        stopSeOnce(nm, holding || skipMode ? 100 : sc !== undefined ? sc * 1000 : 300);        // 一次性音效也一起停（預設 0.3 秒淡出）
         S.V.loops = nm ? S.V.loops.filter(x => x !== nm) : [];
       } else if (a[1] === 'loop') {
         startSeLoop(a[0], num(a[2]));
@@ -897,6 +920,7 @@ function toTitle() {
   if (typing) clearInterval(typing.timer);
   typing = null;
   stopSeLoop(null, 0.8);
+  stopSeOnce(null, 300);
   setBgm(cfg.titleBgm || null);
   el.title.classList.remove('hidden');
   requestAnimationFrame(fitTitleLogos);

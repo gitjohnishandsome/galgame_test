@@ -829,7 +829,7 @@ function renderAssets() {
     }
     if (dir === 'se') {
       const nt = document.createElement('div'); nt.className = 'muted'; nt.style.margin = '2px 2px 8px';
-      nt.textContent = '「套用」= 播一次；「循環」= 一直重複播放（環境音），直到你在後面某一句按「停止」，或在預覽下方的「循環音效」標籤按 ✕。可以和背景音樂同時播。';
+      nt.textContent = '「套用」= 播一次；「循環」= 一直重複播放（環境音）；「停止」= 從選取的這一句開始，只停止這個音效（不管是循環的，還是播很長還沒播完的）。預覽下方的「循環音效」標籤按 ✕ 也能停。可以和背景音樂同時播。';
       box.appendChild(nt);
       const fr = document.createElement('div'); fr.className = 'row';
       const fl = document.createElement('span'); fl.className = 'nm'; fl.textContent = '循環音效的淡入／淡出秒數（留空 = 預設：淡入 0.8 秒、停止 1 秒）';
@@ -858,7 +858,10 @@ function renderAssets() {
       const p = document.createElement('button'); p.className = 'play'; p.textContent = '▶'; p.title = '試聽'; p.onclick = () => previewAudio(dir, a.name, p);
       const ap = document.createElement('button'); ap.textContent = '套用'; ap.title = dir === 'se' ? '播放一次' : ''; ap.onclick = () => (dir === 'bgm' ? setBgm(a.name) : dir === 'voice' ? setVoice(a.name) : addSe(a.name));
       r.append(nm, p, ap);
-      if (dir === 'se') { const lp = document.createElement('button'); lp.textContent = '循環'; lp.title = '一直重複播放，直到停止'; lp.onclick = () => loopSe(a.name); r.appendChild(lp); }
+      if (dir === 'se') {
+        const lp = document.createElement('button'); lp.textContent = '循環'; lp.title = '一直重複播放，直到停止'; lp.onclick = () => loopSe(a.name); r.appendChild(lp);
+        const sp = document.createElement('button'); sp.textContent = '停止'; sp.title = '從選取的這一句開始，只停止這個音效（循環或還在播放的都會停）'; sp.onclick = () => stopLoopAt(a.name); r.appendChild(sp);
+      }
       box.appendChild(r);
     });
   }
