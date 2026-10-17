@@ -44,7 +44,7 @@ function sayInfo(line) {
   }
   return { who: null, text: line.trim() };
 }
-const blankV = () => ({ bg: null, cg: null, pic: null, bgm: null, spr: { left: null, center: null, right: null } });
+const blankV = () => ({ bg: null, cg: null, pic: null, bgm: null, loops: [], spr: { left: null, center: null, right: null } });
 function applyCmd(V, c) {
   const a = c.args;
   switch (c.name) {
@@ -52,6 +52,10 @@ function applyCmd(V, c) {
     case 'cg': V.cg = !a[0] || a[0] === 'off' ? null : a[0]; break;
     case 'pic': V.pic = !a[0] || a[0] === 'off' ? null : { name: a[0], pos: a[1] && a[1] !== 'above' ? a[1] : 'center', above: a.includes('above') }; break;
     case 'bgm': V.bgm = !a[0] || a[0] === 'off' ? null : a[0]; break;
+    case 'se':
+      if (a[0] === 'off') { const nm = a.slice(1).find(x => x && isNaN(x)); V.loops = nm ? V.loops.filter(x => x !== nm) : []; }
+      else if (a[1] === 'loop' && !V.loops.includes(a[0])) V.loops.push(a[0]);
+      break;
     case 'show': {
       const pos = a[2] || 'center';
       for (const p of POS) if (p !== pos && V.spr[p] && V.spr[p].c === a[0]) V.spr[p] = null;
@@ -105,6 +109,19 @@ const setBg = n => apply(`@bg ${n}${bgMode ? ' ' + bgMode : ''}`, c => c.name ==
 const setCg = n => apply(`@cg ${n}`, c => c.name === 'cg');
 const setPic = (n, pos) => apply(`@pic ${n}${pos && pos !== 'center' ? ' ' + pos : ''}`, c => c.name === 'pic');
 let bgmFade = '';    // 音樂漸變秒數（留空 = 使用預設）
+let seFade = '';     // 循環音效的淡入 / 淡出秒數（留空 = 預設）
+const loopSe = n => apply(`@se ${n} loop${seFade !== '' ? ' ' + seFade : ''}`, c => c.name === 'se' && c.args[0] === n && c.args[1] === 'loop');
+function stopLoopAt(name) {
+  const j = displayIndex(sel);
+  let b = j;
+  while (b > 0 && (kinds[b - 1] === 'cmd' || kinds[b - 1] === 'blank' || kinds[b - 1] === 'comment')) b--;
+  for (let k = b; k < j; k++) {
+    if (kinds[k] !== 'cmd') continue;
+    const c = parseCmd(lines[k]);
+    if (c.name === 'se' && c.args[0] === name && c.args[1] === 'loop') { deleteLine(k); return; }
+  }
+  mutate(() => { lines.splice(j, 0, `@se off ${name}${seFade !== '' ? ' ' + seFade : ''}`); sel = j + 1; });
+}
 const setVoice = n => apply(`@voice ${n}`, c => c.name === 'voice');
 // 這一句目前套用的語音：往上找「上一句台詞之後、這一句之前」那一段裡的 @voice（有幾個取最後一個；@voice off 視為沒有）
 function voiceAt(j) {
@@ -637,6 +654,7 @@ function renderChips() {
   box.appendChild(chip('CG', V.cg, [['✕', '收起 CG', () => apply('@cg off', c => c.name === 'cg')]]));
   box.appendChild(chip('直式插圖', V.pic && `${V.pic.name}（${POS_NAME[V.pic.pos] || V.pic.pos}）`, [['✕', '收起插圖', () => apply('@pic off', c => c.name === 'pic')]]));
   box.appendChild(chip('音樂', V.bgm, [['✕', '停止音樂', () => apply('@bgm off', c => c.name === 'bgm')]]));
+  (V.loops || []).forEach(n => box.appendChild(chip('循環音效', n, [['✕', '讓這個循環音效從這一句開始停止', () => stopLoopAt(n)]])));
   const vc = voiceAt(j);
   box.appendChild(chip('語音', vc && vc.name, [['✕', '移除這一句的語音', () => deleteLine(vc.line)]]));
   for (const p of POS) {
@@ -787,6 +805,20 @@ function renderAssets() {
       const b = document.createElement('button'); b.textContent = '套用'; b.onclick = () => apply(`@bgm off${bgmFade !== '' ? ' ' + bgmFade : ''}`, c => c.name === 'bgm');
       off.appendChild(b); box.appendChild(off);
     }
+    if (dir === 'se') {
+      const nt = document.createElement('div'); nt.className = 'muted'; nt.style.margin = '2px 2px 8px';
+      nt.textContent = '「套用」= 播一次；「循環」= 一直重複播放（環境音），直到你在後面某一句按「停止」，或在預覽下方的「循環音效」標籤按 ✕。可以和背景音樂同時播。';
+      box.appendChild(nt);
+      const fr = document.createElement('div'); fr.className = 'row';
+      const fl = document.createElement('span'); fl.className = 'nm'; fl.textContent = '循環音效的淡入／淡出秒數（留空 = 預設：淡入 0.8 秒、停止 1 秒）';
+      const fi = document.createElement('input'); fi.type = 'number'; fi.min = 0; fi.max = 30; fi.step = 0.5; fi.value = seFade; fi.placeholder = '預設'; fi.style.width = '70px';
+      fi.oninput = () => { seFade = fi.value === '' ? '' : String(Math.max(0, Math.min(30, Number(fi.value) || 0))); };
+      fr.append(fl, fi); box.appendChild(fr);
+      const offAll = document.createElement('div'); offAll.className = 'row';
+      offAll.innerHTML = '<span class="nm">停止全部循環音效（@se off）</span>';
+      const ob = document.createElement('button'); ob.textContent = '停止'; ob.onclick = () => mutate(() => { const j = displayIndex(sel); lines.splice(j, 0, `@se off${seFade !== '' ? ' ' + seFade : ''}`); sel = j + 1; });
+      offAll.appendChild(ob); box.appendChild(offAll);
+    }
     if (dir === 'voice') {
       const nt = document.createElement('div'); nt.className = 'muted'; nt.style.margin = '2px 2px 8px';
       nt.textContent = '先選好左邊的那一句台詞，再按「套用」，會在這一句前面寫入 @voice 檔名；玩家點下一句時語音會自動停止。';
@@ -802,8 +834,10 @@ function renderAssets() {
       const r = document.createElement('div'); r.className = 'row' + ((dir === 'bgm' && V.bgm === a.name) || (dir === 'voice' && curVoice === a.name) ? ' cur' : '');
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = dir === 'voice' ? `${a.name}（${(a.size / 1024).toFixed(0)} KB）` : `${a.name}（${(a.size / 1024 / 1024).toFixed(2)} MB）`;
       const p = document.createElement('button'); p.className = 'play'; p.textContent = '▶'; p.title = '試聽'; p.onclick = () => previewAudio(dir, a.name, p);
-      const ap = document.createElement('button'); ap.textContent = '套用'; ap.onclick = () => (dir === 'bgm' ? setBgm(a.name) : dir === 'voice' ? setVoice(a.name) : addSe(a.name));
-      r.append(nm, p, ap); box.appendChild(r);
+      const ap = document.createElement('button'); ap.textContent = '套用'; ap.title = dir === 'se' ? '播放一次' : ''; ap.onclick = () => (dir === 'bgm' ? setBgm(a.name) : dir === 'voice' ? setVoice(a.name) : addSe(a.name));
+      r.append(nm, p, ap);
+      if (dir === 'se') { const lp = document.createElement('button'); lp.textContent = '循環'; lp.title = '一直重複播放，直到停止'; lp.onclick = () => loopSe(a.name); r.appendChild(lp); }
+      box.appendChild(r);
     });
   }
   box.scrollTop = top;

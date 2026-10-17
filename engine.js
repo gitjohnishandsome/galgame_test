@@ -31,7 +31,7 @@ let read = LS.get('read', {});
 let muted = LS.get('mute', false);
 const vol = Object.assign({ master: 0.8, bgm: 0.75, voice: 1 }, LS.get('vol', {}));
 
-const blankV = () => ({ bg: null, cg: null, pic: null, bgm: null, spr: { left: null, center: null, right: null } });
+const blankV = () => ({ bg: null, cg: null, pic: null, bgm: null, loops: [], spr: { left: null, center: null, right: null } });
 
 // ---------- 載入與解析 ----------
 async function getJSON(url) { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(url + ' ' + r.status); return r.json(); }
@@ -82,7 +82,7 @@ function assetOf(op) {
   if (op.t === 'bg' && a[0]) return DIR.bg + a[0];
   if ((op.t === 'cg' || op.t === 'pic') && a[0] && a[0] !== 'off') return DIR.cg + a[0];
   if (op.t === 'bgm' && a[0] && a[0] !== 'off') return DIR.bgm + a[0];
-  if (op.t === 'se' && a[0]) return DIR.se + a[0];
+  if (op.t === 'se' && a[0] && a[0] !== 'off') return DIR.se + a[0];
   if (op.t === 'voice' && a[0] && a[0] !== 'off') return DIR.voice + a[0];
   if (op.t === 'show' && chars[a[0]] && chars[a[0]].sprites[a[1]]) return DIR.chars + chars[a[0]].sprites[a[1]];
   return null;
@@ -100,6 +100,7 @@ function assetsOfV(V) {
   if (V.cg) l.push(DIR.cg + V.cg);
   if (V.pic) l.push(DIR.cg + V.pic.name);
   if (V.bgm) l.push(DIR.bgm + V.bgm);
+  (V.loops || []).forEach(n => l.push(DIR.se + n));
   for (const p of POS) { const sp = V.spr && V.spr[p]; if (sp && chars[sp.c] && chars[sp.c].sprites[sp.e]) l.push(DIR.chars + chars[sp.c].sprites[sp.e]); }
   return l;
 }
@@ -270,6 +271,8 @@ function applyV(V) {
   setPic(V.pic && V.pic.name, V.pic && V.pic.pos, V.pic && V.pic.above);
   for (const p of POS) setSpr(p, V.spr[p] && V.spr[p].c, V.spr[p] && V.spr[p].e, true);
   setBgm(V.bgm);
+  S.V.loops = [...(V.loops || [])];
+  syncLoops(S.V.loops);
 }
 
 // ---------- 音訊 ----------
@@ -303,6 +306,7 @@ function resumeAudio() {
   if (actx && actx.state === 'suspended') actx.resume();
   // 瀏覽器擋掉自動播放時（例如一進網頁的標題音樂），第一次操作後補播
   if (wantBgm && bgmEl.paused) setBgm(wantBgm);
+  seLoops.forEach(l => { if (l.el.paused) l.el.play().catch(() => {}); });
 }
 ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, resumeAudio, true));
 
@@ -310,6 +314,7 @@ const getBgmLevel = () => (bgmGain ? bgmGain.gain.value : bgmEl.volume);
 function setBgmLevel(v) { bgmEl._lvl = v; if (bgmGain) bgmGain.gain.value = v; else bgmEl.volume = v; }
 function applyVolumes() {
   setBgmLevel(targetVol());
+  if (typeof applyLoopVolumes === 'function') applyLoopVolumes();
   if (voiceGain) voiceGain.gain.value = voiceVol(); else voiceEl.volume = voiceVol();
 }
 function playVoice(n) {
@@ -388,6 +393,55 @@ document.addEventListener('pointerover', e => {
   playHover();
 });
 
+// ---------- 循環音效（環境音）----------
+// @se 檔名 loop [秒數]  開始不斷重複播放（和 BGM 同時、可以同時有好幾條）；@se off [檔名] [秒數]  淡出並停止。
+// 循環音效是畫面狀態的一部分：存檔、讀檔會一起還原，換章節也不會中斷，直到你寫 @se off
+const seLoops = new Map();                       // 檔名 → { el, gain, level, timer, stopping }
+const loopVol = l => seVol() * l.level;
+function applyLoopVolumes() {
+  seLoops.forEach(l => { if (l.gain) l.gain.gain.value = loopVol(l); else l.el.volume = Math.min(1, loopVol(l)); });
+}
+function fadeLoop(name, to, ms, done) {
+  const l = seLoops.get(name);
+  if (!l) return;
+  clearInterval(l.timer);
+  const from = l.level, t0 = performance.now();
+  if (ms <= 0 || from === to) { l.level = to; applyLoopVolumes(); if (done) done(); return; }
+  l.timer = setInterval(() => {
+    const k = Math.min(1, (performance.now() - t0) / ms);
+    l.level = from + (to - from) * k; applyLoopVolumes();
+    if (k >= 1) { clearInterval(l.timer); if (done) done(); }
+  }, 30);
+}
+function startSeLoop(name, sec) {
+  if (EDITOR || !name) return;
+  const ms = holding || skipMode ? 150 : sec != null ? sec * 1000 : 800;
+  const old = seLoops.get(name);
+  if (old) { old.stopping = false; if (old.el.paused) old.el.play().catch(() => {}); fadeLoop(name, 1, ms); return; }   // 已經在播（或正在淡出）：拉回正常音量
+  const el = new Audio(DIR.se + name); el.loop = true;
+  const l = { el, gain: null, level: 0, timer: null, stopping: false };
+  if (actx) { try { const g = actx.createGain(); g.gain.value = 0; actx.createMediaElementSource(el).connect(g); g.connect(actx.destination); l.gain = g; } catch (e) { l.gain = null; } }
+  if (!l.gain) el.volume = 0;
+  seLoops.set(name, l);
+  el.play().catch(() => {});                      // 被瀏覽器擋住時，玩家第一次操作後會補播（resumeAudio）
+  fadeLoop(name, 1, ms);
+}
+// name 不給 = 停止全部循環音效
+function stopSeLoop(name, sec) {
+  const ms = holding || skipMode ? 150 : sec != null ? sec * 1000 : 1000;
+  (name ? [name] : [...seLoops.keys()]).forEach(n => {
+    const l = seLoops.get(n);
+    if (!l) return;
+    l.stopping = true;
+    fadeLoop(n, 0, ms, () => { if (l.stopping) { l.el.pause(); seLoops.delete(n); } });
+  });
+}
+// 讓正在播的循環音效和「這個畫面狀態」一致（讀檔、換位置時用）
+function syncLoops(wanted) {
+  [...seLoops.keys()].filter(n => !wanted.includes(n)).forEach(n => stopSeLoop(n, 0.3));
+  wanted.forEach(n => startSeLoop(n, 0.3));
+}
+
 function playSe(n) {
   if (EDITOR) return;
   const a = new Audio(DIR.se + n);
@@ -431,7 +485,22 @@ function exec(op) {
     case 'cg': setCg(a[0] === 'off' ? null : a[0]); break;
     case 'pic': setPic(a[0] === 'off' ? null : a[0], a[1] === 'above' ? 'center' : a[1], a.includes('above')); break;
     case 'bgm': setBgm(a[0] === 'off' ? null : a[0], a[1] !== undefined && a[1] !== '' && !isNaN(a[1]) ? Number(a[1]) : undefined); break;
-    case 'se': playSe(a[0]); break;
+    case 'se': {
+      // @se 檔名            播放一次
+      // @se 檔名 loop [秒]   循環播放，直到 @se off
+      // @se off [檔名] [秒]  停止（不給檔名 = 全部循環音效）
+      const num = x => (x !== undefined && x !== '' && !isNaN(x) ? Number(x) : undefined);
+      if (!S.V.loops) S.V.loops = [];
+      if (a[0] === 'off') {
+        const nm = a.slice(1).find(x => x && isNaN(x)), sc = num(a.slice(1).find(x => x !== '' && !isNaN(x)));
+        stopSeLoop(nm, sc);
+        S.V.loops = nm ? S.V.loops.filter(x => x !== nm) : [];
+      } else if (a[1] === 'loop') {
+        startSeLoop(a[0], num(a[2]));
+        if (!S.V.loops.includes(a[0])) S.V.loops.push(a[0]);
+      } else playSe(a[0]);
+      break;
+    }
     case 'voice': playVoice(a[0]); break;
     case 'show': {
       const pos = a[2] || 'center';
@@ -683,6 +752,10 @@ function visualAt(ch, idx) {
       case 'cg': V.cg = !a[0] || a[0] === 'off' ? null : a[0]; break;
       case 'pic': V.pic = !a[0] || a[0] === 'off' ? null : { name: a[0], pos: a[1] && a[1] !== 'above' ? a[1] : 'center', above: a.includes('above') }; break;
       case 'bgm': V.bgm = !a[0] || a[0] === 'off' ? null : a[0]; break;
+      case 'se':
+        if (a[0] === 'off') { const nm = a.slice(1).find(x => x && isNaN(x)); V.loops = nm ? V.loops.filter(x => x !== nm) : []; }
+        else if (a[1] === 'loop' && !V.loops.includes(a[0])) V.loops.push(a[0]);
+        break;
       case 'show': {
         const pos = a[2] || 'center';
         for (const p of POS) if (p !== pos && V.spr[p] && V.spr[p].c === a[0]) V.spr[p] = null;
@@ -804,6 +877,7 @@ function toTitle() {
   el.choices.style.display = 'none'; el.banner.style.display = 'none';
   if (typing) clearInterval(typing.timer);
   typing = null;
+  stopSeLoop(null, 0.8);
   setBgm(cfg.titleBgm || null);
   el.title.classList.remove('hidden');
   requestAnimationFrame(fitTitleLogos);
