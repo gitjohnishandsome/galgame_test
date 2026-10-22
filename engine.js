@@ -98,7 +98,7 @@ function parse(text) {
 
 function assetOf(op) {
   const a = (op.arg || '').split(/\s+/);
-  if (op.t === 'bg' && a[0]) return DIR.bg + a[0];
+  if (op.t === 'bg' && a[0] && a[0] !== 'off') return DIR.bg + a[0];
   if ((op.t === 'cg' || op.t === 'pic') && a[0] && a[0] !== 'off') return DIR.cg + a[0];
   if (op.t === 'bgm' && a[0] && a[0] !== 'off') return DIR.bgm + a[0];
   if (op.t === 'se' && a[0] && a[0] !== 'off') return DIR.se + a[0];
@@ -212,7 +212,7 @@ function setBg(n, mode) {
   const prev = S.V.bg;
   S.V.bg = n;
   const url = n ? `url(${DIR.bg + n})` : '';
-  if (mode !== 'fade' || EDITOR || !prev || !n || prev === n) { el.bg.style.backgroundImage = url; return; }
+  if (mode !== 'fade' || EDITOR || !prev || prev === n) { el.bg.style.backgroundImage = url; return; }
   // 舊背景複製一份蓋在上面淡出，新背景在下面（等新圖載入完再開始，避免閃一下）
   const ghost = document.createElement('div');
   ghost.className = 'layer bgghost';
@@ -220,7 +220,7 @@ function setBg(n, mode) {
   el.bg.after(ghost);
   void ghost.offsetWidth;
   el.bg.style.backgroundImage = url;
-  whenLoaded(DIR.bg + n, 700).then(() => {
+  (n ? whenLoaded(DIR.bg + n, 700) : Promise.resolve()).then(() => {
     ghost.style.opacity = 0;
     setTimeout(() => ghost.remove(), 650);
   });
@@ -519,8 +519,9 @@ function exec(op) {
     case 'title': showTitleCard(op.arg); return true;
     case 'bg': {
       const fast = holding || skipMode;                                  // 快進時不做轉場
-      if (a[1] === 'black' && !EDITOR && !fast && S.V.bg && a[0] && a[0] !== S.V.bg) { bgThroughBlack(a[0]); return true; }
-      setBg(a[0], a[1] === 'cut' || fast ? 'cut' : 'fade');
+      const name = a[0] === 'off' || !a[0] ? null : a[0];                 // @bg off = 關掉背景（沒有背景圖）
+      if (a[1] === 'black' && !EDITOR && !fast && S.V.bg && name && name !== S.V.bg) { bgThroughBlack(name); return true; }
+      setBg(name, a[1] === 'cut' || fast ? 'cut' : 'fade');
       break;
     }
     case 'cg': setCg(a[0] === 'off' ? null : a[0]); break;
@@ -790,7 +791,7 @@ function visualAt(ch, idx) {
   for (let i = 0; i < idx && i < ch.ops.length; i++) {
     const op = ch.ops[i], a = (op.arg || '').split(/\s+/);
     switch (op.t) {
-      case 'bg': V.bg = a[0] || null; break;
+      case 'bg': V.bg = !a[0] || a[0] === 'off' ? null : a[0]; break;
       case 'cg': V.cg = !a[0] || a[0] === 'off' ? null : a[0]; break;
       case 'pic': V.pic = !a[0] || a[0] === 'off' ? null : { name: a[0], pos: a[1] && a[1] !== 'above' ? a[1] : 'center', above: a.includes('above') }; break;
       case 'bgm': V.bgm = !a[0] || a[0] === 'off' ? null : a[0]; break;

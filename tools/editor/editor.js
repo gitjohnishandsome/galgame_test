@@ -70,7 +70,7 @@ const blankV = () => ({ bg: null, cg: null, pic: null, bgm: null, loops: [], spr
 function applyCmd(V, c) {
   const a = c.args;
   switch (c.name) {
-    case 'bg': V.bg = a[0] || null; break;
+    case 'bg': V.bg = !a[0] || a[0] === 'off' ? null : a[0]; break;
     case 'cg': V.cg = !a[0] || a[0] === 'off' ? null : a[0]; break;
     case 'pic': V.pic = !a[0] || a[0] === 'off' ? null : { name: a[0], pos: a[1] && a[1] !== 'above' ? a[1] : 'center', above: a.includes('above') }; break;
     case 'bgm': V.bgm = !a[0] || a[0] === 'off' ? null : a[0]; break;
@@ -475,6 +475,155 @@ function addFlow(kind) {
   else showFlowModal(kind, null);
 }
 
+// ---------- 匯入原稿：把小說文字自動轉成劇情行 ----------
+// 支援的格式（可混用）：
+//   1. 說話者單獨一行，空一行，下一行是台詞：      林詩涵 ⏎ ⏎ 台詞…
+//   2. 名稱：台詞（全形或半形冒號）
+//   3. 其餘的段落一律當旁白；【…】整行當作者備註（轉成註解，不會顯示）
+// 每一行依句子自動拆成不超過指定字數；說話者對應到 chars.json 的角色，沒有的可以順便建立
+const NOVEL_BAD_NAME = /[。，、！？!?,.…：:;；「」『』“”"'（）()\[\]【】—\-]/;
+function analyzeNovel(raw) {
+  const cand = {};                                                    // 名稱 → 出現次數
+  const isNameLine = i => {
+    const l = raw[i];
+    if (!l || l.length > 12 || NOVEL_BAD_NAME.test(l) || raw[i + 1] !== '') return false;
+    let j = i + 1; while (j < raw.length && raw[j] === '') j++;
+    return j < raw.length;
+  };
+  raw.forEach((l, i) => {
+    if (isNameLine(i)) cand[l] = (cand[l] || 0) + 1;
+    const m = l.match(/^([^：:「」]{1,12})[：:]\s*(.+)$/);
+    if (m && !NOVEL_BAD_NAME.test(m[1])) cand[m[1]] = (cand[m[1]] || 0) + 1;
+  });
+  return cand;
+}
+// spk：名稱 → 角色 id（'' = 不是說話者、'__n' = 旁白式台詞：不顯示名字）
+function convertNovel(raw, spk, o) {
+  const out = [];
+  const blank = () => { if (out.length && out[out.length - 1] !== '') out.push(''); };
+  const wrap = t => { t = t.replace(/^[「『“"（(]+/, '').replace(/[」』”")）]+$/, ''); return o.q ? o.q[0] + t + o.q[1] : t; };
+  const speech = (id, text) => splitText(wrap(text), o.max).forEach(c => out.push(id && id !== '__n' ? `${id}：${c}` : c));
+  const isSpk = n => spk[n] !== undefined && spk[n] !== '';
+  let i = 0;
+  while (i < raw.length) {
+    const l = raw[i];
+    if (!l) { blank(); i++; continue; }
+    if (/^【.*】$/.test(l)) { blank(); out.push('# ' + l); blank(); i++; continue; }
+    if (isSpk(l) && raw[i + 1] === '') {                          // 格式 1：名字單獨一行
+      let j = i + 1; while (j < raw.length && raw[j] === '') j++;
+      if (j < raw.length) { speech(spk[l], raw[j]); blank(); i = j + 1; continue; }
+    }
+    const m = l.match(/^([^：:「」]{1,12})[：:]\s*(.+)$/);        // 格式 2：名稱：台詞
+    if (m && isSpk(m[1])) { speech(spk[m[1]], m[2]); blank(); i++; continue; }
+    splitText(l, o.max).forEach(c => out.push(c));                  // 旁白
+    i++;
+  }
+  while (out.length && out[out.length - 1] === '') out.pop();
+  return out;
+}
+const NOVEL_QUOTES = { '「」': ['「', '」'], '（）': ['（', '）'], '()': ['(', ')'], none: null };
+function showImportNovel() {
+  if (editIdx != null) return;
+  const { m, b } = modalBox();
+  const h = document.createElement('h3'); h.textContent = '匯入原稿（把小說文字轉成劇情）'; b.appendChild(h);
+  const hint = document.createElement('div'); hint.className = 'ctx';
+  hint.textContent = '把小說段落整段貼進來。「說話者單獨一行、空一行、下一行是台詞」和「名稱：台詞」兩種格式會自動辨認成對白，其他都當旁白；每行會依句子自動拆短。下面可以確認誰是說話者、對應哪個角色，並預覽結果。';
+  b.appendChild(hint);
+  const src = document.createElement('textarea'); src.rows = 9; src.placeholder = '在這裡貼上小說原稿…'; src.spellcheck = false; b.appendChild(src);
+
+  const mapBox = document.createElement('div'); mapBox.className = 'map-box'; b.appendChild(mapBox);
+  const opt = document.createElement('div'); opt.className = 'form-row'; b.appendChild(opt);
+  const max = document.createElement('input'); max.type = 'number'; max.min = 20; max.max = 80; max.value = 50; max.style.width = '56px';
+  const q = mkSelect([['「」', '「…」'], ['（）', '（…）'], ['()', '(…)'], ['none', '不加外框']], '「」');
+  const where = mkSelect([['after', '選取那一行的後面'], ['end', '整章的最後面']], 'after');
+  opt.append(field('每行最多', max), field('台詞外框', q), field('插入位置', where));
+  const info = document.createElement('div'); info.className = 'cnt-line'; b.appendChild(info);
+  const prev = document.createElement('textarea'); prev.rows = 9; prev.className = 'prevta'; prev.spellcheck = false; prev.placeholder = '轉換結果預覽（可以直接修改；改了上面的選項會重新產生）'; b.appendChild(prev);
+
+  const state = {};                                                   // 名稱 → { on, id, newId }
+  let raw = [], cand = {};
+  const knownId = name => Object.keys(chars).find(k => chars[k].name === name || k === name) || '';
+  const spkMap = () => {
+    const s = {};
+    Object.keys(cand).forEach(n => { const st = state[n]; if (st && st.on) s[n] = st.id === '__new__' ? (st.newId || '') : st.id; });
+    return s;
+  };
+  const options = () => ({ max: Math.max(20, Math.min(80, Number(max.value) || 50)), q: NOVEL_QUOTES[q.value] });
+  const refreshPreview = () => {
+    const out = convertNovel(raw, spkMap(), options());
+    prev.value = out.join('\n');
+    info.textContent = raw.some(Boolean) ? `轉成 ${out.filter(l => l && !l.startsWith('#')).length} 行台詞／旁白（含空行與備註共 ${out.length} 行）` : '';
+  };
+  const refreshMap = () => {
+    raw = src.value.replace(/\r/g, '').split('\n').map(s => s.trim());
+    cand = analyzeNovel(raw);
+    mapBox.textContent = '';
+    const names = Object.keys(cand);
+    if (names.length) { const t = document.createElement('div'); t.className = 'group-title'; t.textContent = '偵測到可能的說話者'; mapBox.appendChild(t); }
+    names.forEach(n => {
+      const known = knownId(n);
+      if (!state[n]) state[n] = { on: !!known || cand[n] >= 2, id: known || '__new__', newId: '' };
+      const st = state[n];
+      const row = document.createElement('div'); row.className = 'form-row';
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = st.on;
+      const lb = document.createElement('span'); lb.textContent = `${n}（${cand[n]} 次）`; lb.style.minWidth = '110px';
+      const sl = mkSelect([...Object.keys(chars).map(k => [k, `角色：${chars[k].name}（${k}）`]), ['__n', '旁白（只加外框，不顯示名字）'], ['__new__', '＋新增角色…']], st.id in chars || st.id === '__n' ? st.id : '__new__');
+      const ni = mkInput(st.newId, '新角色 id（英文，例如 mika）', '190px');
+      const sync = () => { ni.hidden = !(st.on && st.id === '__new__'); sl.disabled = !st.on; };
+      cb.onchange = () => { st.on = cb.checked; sync(); refreshPreview(); };
+      sl.onchange = () => { st.id = sl.value; sync(); refreshPreview(); };
+      ni.oninput = () => { st.newId = ni.value.trim(); refreshPreview(); };
+      sync(); row.append(cb, lb, sl, ni); mapBox.appendChild(row);
+    });
+    refreshPreview();
+  };
+  let tmr = null;
+  src.oninput = () => { clearTimeout(tmr); tmr = setTimeout(refreshMap, 250); };
+  max.oninput = refreshPreview; q.onchange = refreshPreview;
+
+  const confirm = async () => {
+    const lines2 = prev.value.split('\n');
+    if (!raw.some(Boolean) || !lines2.some(Boolean)) return '請先貼上原稿';
+    const sm = spkMap();
+    // 需要新增的角色
+    const news = [];
+    for (const n of Object.keys(sm)) {
+      if (state[n].id !== '__new__') continue;
+      const id = sm[n];
+      if (!/^[A-Za-z][A-Za-z0-9_]{0,29}$/.test(id)) return `「${n}」要新增成角色，請填角色 id（英文字母開頭，只能英文、數字、底線）`;
+      if (id in chars || news.some(x => x.id === id)) return `角色 id「${id}」已經被使用，請換一個`;
+      if (n.includes('：') || n.includes(':') || n.length > 12) return `角色名稱「${n}」不能超過 12 字或含冒號`;
+      news.push({ id, name: n });
+    }
+    for (const c of news) {
+      try { await api('/api/chars/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c.id, name: c.name, color: '#' + ['ffd6a5', 'a9c9ff', 'ffb3c1', 'b8e0b0', 'd9b8ff'][Object.keys(chars).length % 5] }) }); }
+      catch (e) { return `新增角色「${c.name}」失敗：${e.message}`; }
+      chars = await api('/chars.json');
+    }
+    if (news.length) reloadPreview();
+    closeEditModal();
+    mutate(() => {
+      const at = where.value === 'end' ? lines.length : Math.min(lines.length, sel + 1);
+      // 插入前後各留一個空行，和前後的劇情分開
+      const block = [...(at > 0 && lines[at - 1].trim() ? [''] : []), ...lines2, ...(at < lines.length && lines[at].trim() ? [''] : [])];
+      lines.splice(at, 0, ...block);
+      sel = at + (block[0] === '' ? 1 : 0);
+    });
+    status(`已匯入原稿：${lines2.filter(Boolean).length} 行${news.length ? `，新增角色 ${news.map(c => c.name).join('、')}` : ''}`, 'ok');
+    return '';
+  };
+  const msg = document.createElement('div'); msg.className = 'msg-err'; b.appendChild(msg);
+  const btns = document.createElement('div'); btns.className = 'btns';
+  const ok = document.createElement('button'); ok.textContent = '插入到劇情';
+  const no = document.createElement('button'); no.textContent = '取消';
+  ok.onclick = async () => { msg.textContent = ''; const e = await confirm(); if (e) msg.textContent = e; };
+  no.onclick = () => closeEditModal();
+  btns.append(ok, no); b.appendChild(btns);
+  m.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); closeEditModal(); } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ok.click(); } };
+  m.hidden = false;
+  src.focus();
+}
+
 // ---------- 編輯台詞文字（彈出視窗）----------
 // 把一段文字依句子拆成多行：換行一定拆開；每行超過 max 字時再依句號、逗號拆，並把太短的相鄰句子合併到不超過 max
 function splitText(text, max) {
@@ -672,7 +821,7 @@ function renderChips() {
   const j = displayIndex(sel), V = stateAt(j), box = $('#chips');
   box.textContent = '';
   $('#pv-line').textContent = j < lines.length ? `（第 ${j + 1} 行）` : '（已到檔案結尾，沒有台詞）';
-  box.appendChild(chip('背景', V.bg));
+  box.appendChild(chip('背景', V.bg, [['✕', '關掉背景（沒有背景圖）', () => apply(`@bg off${bgMode ? ' ' + bgMode : ''}`, c => c.name === 'bg')]]));
   box.appendChild(chip('CG', V.cg, [['✕', '收起 CG', () => apply('@cg off', c => c.name === 'cg')]]));
   box.appendChild(chip('直式插圖', V.pic && `${V.pic.name}（${POS_NAME[V.pic.pos] || V.pic.pos}）`, [['✕', '收起插圖', () => apply('@pic off', c => c.name === 'pic')]]));
   box.appendChild(chip('音樂', V.bgm, [['✕', '停止音樂', () => apply('@bgm off', c => c.name === 'bgm')]]));
@@ -757,6 +906,11 @@ function renderAssets() {
     const list = (assets[tab] || []).filter(a => isImg(a.name));
     if (!list.length) { box.innerHTML = '<div class="empty">這個資料夾還沒有圖片</div>'; return; }
     if (tab === 'bg') {
+      const offRow = document.createElement('div'); offRow.className = 'row';
+      offRow.innerHTML = '<span class="nm">關掉背景（@bg off）：從選取的這一句開始沒有背景圖</span>';
+      const ob = document.createElement('button'); ob.textContent = '套用';
+      ob.onclick = () => apply(`@bg off${bgMode ? ' ' + bgMode : ''}`, c => c.name === 'bg');
+      offRow.appendChild(ob); box.appendChild(offRow);
       const bar = document.createElement('div'); bar.className = 'row';
       const lb = document.createElement('span'); lb.className = 'nm'; lb.textContent = '換背景時的轉場';
       const s = document.createElement('select');
@@ -1211,6 +1365,7 @@ function openChapterManager() {
 
 // ---------- 事件 ----------
 $('#btn-edit').onclick = () => startEdit(sel);
+$('#btn-import').onclick = showImportNovel;
 $('#add-cmd').onchange = e => { const v = e.target.value; e.target.value = ''; if (v) addFlow(v); };
 $('#btn-add').onclick = addSay;
 $('#btn-del').onclick = deleteSelected;
