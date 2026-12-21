@@ -1,29 +1,39 @@
 {
-  "girl": {
-    "name": "小夜",
-    "color": "#ffb3c1",
+  "zhang_xiaoqing": {
+    "name": "張曉晴",
+    "color": "#78d99d",
     "sprites": {
-      "normal": "girl_normal.svg",
-      "smile": "girl_smile.svg",
-      "sad": "girl_sad.svg"
+      "1": "張警員_1.png",
+      "2": "張警員_2.png"
     }
-  },
-  "unknown": {
-    "name": "？？？",
-    "color": "#cccccc",
-    "sprites": {}
   },
   "shihan": {
     "name": "林詩涵",
     "color": "#ffd6a5",
     "sprites": {
       "normal": "shihan_normal.png",
-      "serious": "shihan_serious.png"
+      "serious": "shihan_serious.png",
+      "nude": "shihan_nude.png",
+      "全裸焦糖": "7b05c16c-5738-4c92-9ec8-b585a705e7a8 (1).png"
     }
   },
   "youran": {
     "name": "陳宥然",
-    "color": "#a9c9ff",
+    "color": "#e2a2a2",
+    "sprites": {}
+  },
+  "class_flower": {
+    "name": "班花",
+    "color": "#7b79ec",
+    "sprites": {
+      "flower1": "flower1.png",
+      "班花長大後": "4ac6ad41-5b7b-453a-9470-4100cb2b87b7_fix_use.png",
+      "班花雕像": "2e095dc9-55ab-47a3-8554-37eb7051128a.png"
+    }
+  },
+  "doctor": {
+    "name": "醫生",
+    "color": "#c2c2c2",
     "sprites": {}
   }
 }

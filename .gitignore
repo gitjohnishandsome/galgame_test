@@ -4,3 +4,11 @@ Thumbs.db
 raw/
 原小說/
 tools/editor_backups/
+tools/editor_trash/
+dist/
+
+# 素材由 Google Drive 同步，不進 Git
+assets/
+生圖tag/
+assets_local/
+assets_backup_*/
