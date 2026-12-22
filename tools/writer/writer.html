@@ -1,0 +1,1097 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>劇本寫作工具</title>
+<style>
+:root{--bg:#14161d;--panel:#1b1e28;--line:#2b3040;--fg:#dde2ee;--mut:#8a93a8;--acc:#7aa7ff;--ok:#6fd6a0;--warn:#ffb86b;--bad:#ff8a8a;--cmd:#c39bff;--lab:#6fd6a0;--cmt:#6b7690;}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 "Microsoft JhengHei",system-ui,sans-serif;display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+header strong{font-size:15px}
+button,select,input[type=text],input[type=number]{background:#242938;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px 10px;font:inherit}
+button{cursor:pointer}button:hover{border-color:var(--acc)}
+button.pri{background:#2e4a8a;border-color:#4a6fc0}
+.grow{flex:1}
+.mut{color:var(--mut)}
+#status{color:var(--mut);min-height:1.4em}
+#status.ok{color:var(--ok)}#status.warn{color:var(--warn)}
+main{flex:1;display:flex;min-height:0}
+aside{width:260px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+aside.right{border-right:0;border-left:1px solid var(--line);width:300px}
+aside h4{margin:0;padding:8px 12px;font-size:13px;color:var(--mut);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.list{overflow:auto;flex:1;padding:4px 0}
+.list .it{padding:3px 12px;cursor:pointer;font-size:13px;display:flex;gap:6px}
+.list .it:hover{background:#242938}
+.list .it .n{color:var(--mut);min-width:3em;text-align:right}
+.list .it.warn .t{color:var(--warn)}.list .it.bad .t{color:var(--bad)}
+#center{flex:1;display:flex;flex-direction:column;min-width:0}
+#bar{display:flex;flex-wrap:wrap;gap:6px;padding:6px 12px;border-bottom:1px solid var(--line);background:#171a22;align-items:center}
+#chips{display:none;position:fixed;z-index:1000;flex-direction:column;gap:4px;min-width:150px;max-height:70vh;overflow:auto;padding:6px;background:#171a22;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #000a}
+#chips.open{display:flex}
+#chips button{border-left-width:4px;text-align:left;white-space:nowrap}
+#find{display:none;gap:6px;padding:6px 12px;background:#171a22;border-bottom:1px solid var(--line);align-items:center}
+#find.on{display:flex}
+#find input{width:160px}
+#sc{flex:1;overflow:auto;position:relative}
+#inner{position:relative;min-height:100%;padding:16px 24px 40vh 64px}
+#hl,#ta{font:17px/1.9 "Microsoft JhengHei",monospace;letter-spacing:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;margin:0;tab-size:4}
+#hl{pointer-events:none;counter-reset:l;color:var(--fg)}
+#hl .ln{position:relative;min-height:1.9em;padding-right:4px}
+#hl .ln::before{counter-increment:l;content:counter(l);position:absolute;left:-52px;width:40px;text-align:right;color:#b4c0dc;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+#ta{position:absolute;left:64px;top:16px;right:24px;bottom:40vh;background:transparent;color:transparent;caret-color:#fff;border:0;outline:0;resize:none;overflow:hidden;padding:0}
+#ta::selection{background:#3d5a99aa;color:transparent}
+#sc.plain #ta{display:none}#sc.plain #hl{pointer-events:auto;user-select:text}#sc.plain .ln.cmd{display:none}
+button.on{background:#2e4a8a;border-color:#4a6fc0}
+.ln.cmd{color:var(--cmd)}.ln.lab{color:var(--lab);font-weight:bold}.ln.cmt{color:var(--cmt)}.ln.opt{color:#d9a6ff}
+.ln.say .sp{color:var(--acc)}
+.ln.locked{background:#c39bff12}.ln.locked::after{content:"🔒";position:absolute;right:4px;top:0;font-size:12px;opacity:.55}
+.ln.long{background:#ff8a8a14;box-shadow:inset 3px 0 var(--bad)}
+.ln.cur{background:#ffffff0a}
+.ln mark{background:#ffd96655;color:inherit;border-radius:2px}
+.ln .mid{background:#ffb86b44;border-bottom:2px solid var(--warn)}
+footer{padding:4px 12px;background:var(--panel);border-top:1px solid var(--line);color:var(--mut);font-size:12px;display:flex;gap:16px;flex-wrap:wrap}
+.row{padding:6px 12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--line)}
+dialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:10px;max-width:620px;width:92vw}
+#pvbox{border-bottom:1px solid var(--line);background:#10121a;padding:4px 12px 6px}
+#pv-head{display:flex;justify-content:space-between;color:var(--mut);font-size:12px;margin-bottom:4px}
+#pv-info.bad{color:var(--bad)}#pv-info.ok{color:var(--ok)}
+#pv-wrap{position:relative;overflow:hidden;border-radius:6px;background:#1c2235 linear-gradient(#2b3552,#171c2c)}
+#pv-stage{position:absolute;left:0;top:0;width:1216px;height:300px;transform-origin:0 0}
+#pv-tb{position:absolute;left:0;right:0;bottom:0;height:236px;padding:62px 150px 60px 120px;border-top:2px solid rgba(160,200,255,.95);background:linear-gradient(rgba(150,180,225,.42),rgba(50,70,115,.74));box-shadow:0 -2px 12px rgba(120,170,255,.35)}
+#pv-name,#pv-text,#meas{font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;color:#fff;-webkit-text-stroke:5px #243a66;paint-order:stroke fill;text-shadow:0 2px 4px rgba(10,20,50,.6)}
+#pv-name{position:absolute;left:104px;top:-52px;font-size:32px;font-weight:900;letter-spacing:.12em}
+#pv-text,#meas{font-size:32px;line-height:1.7;font-weight:700;letter-spacing:.08em;white-space:pre-wrap}
+#pv-text.over{outline:2px dashed var(--bad);outline-offset:6px}
+#meas{position:absolute;left:-9999px;top:0;visibility:hidden;width:946px}
+dialog::backdrop{background:#000a}
+dialog{max-width:760px}
+.diff-box{max-height:55vh;overflow:auto;border:1px solid var(--line);border-radius:6px;font-size:13px}
+.diff-box .dl{display:flex;gap:8px;padding:1px 8px;white-space:pre-wrap;word-break:break-all}
+.diff-box .dl .no{min-width:3em;text-align:right;color:var(--mut)}
+.diff-box .dl.add{background:#1f4d33;color:#c9f5dc}.diff-box .dl.del{background:#5a2330;color:#ffd3da}.diff-box .dl.eq{color:var(--mut)}.diff-box .dl.gap{justify-content:center;color:var(--mut)}
+dialog textarea{width:100%;height:50vh;background:#10121a;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit}
+</style>
+</head>
+<body>
+<header>
+  <strong>劇本寫作工具</strong>
+  <label class="mut">草稿 <select id="drafts"></select></label>
+  <button id="b-new">新草稿</button>
+  <button id="b-newch" title="在遊戲裡建立一個新的章節檔，並加進章節清單（需要從場景編輯器開啟）">＋新增章節</button>
+  <button id="b-rename">改名</button>
+  <button id="b-del">刪除草稿</button>
+  <span class="mut">|</span>
+  <button id="b-open" title="載入遊戲的 chapters/chN.txt 或任何文字檔">載入檔案…</button>
+  <button id="b-export" class="pri" title="下載成遊戲格式的 .txt，再放進 chapters/ 或用編輯器匯入">輸出 .txt</button>
+  <button id="b-copy">複製全文</button>
+  <button id="b-copytxt" title="全選並複製，但不含 @ 指令行（只有旁白、台詞、標籤、選項）">複製純文本</button>
+  <button id="b-review" title="把全部章節合成一份純文字（含行號、選項分支、旗標），可下載或複製，拿去請 AI 檢查劇情邏輯">📤 匯出給 AI 審稿</button>
+  <button id="b-diff" title="和場景編輯器送來時的版本比較，看改了哪些行">看改了什麼</button>
+  <button id="b-sync" class="pri" title="存起來，並直接寫進章節檔（會先自動備份），場景編輯器會自動重新載入。快捷鍵 Ctrl+S">💾 儲存並同步 (Ctrl+S)</button>
+  <button id="b-back" class="pri" title="把這份草稿送回場景編輯器（要在編輯器那邊按「從寫作工具取回」才會套用）">⬆ 送回場景編輯器</button>
+  <span id="linked" class="mut"></span>
+  <span class="mut">|</span>
+  <button id="b-find">搜尋/取代 (Ctrl+F)</button>
+  <button id="b-gsearch" title="在全部草稿裡搜尋與取代（Ctrl+Shift+F）">🔍 全部草稿搜尋</button>
+  <button id="b-plain" title="唯讀預覽：隱藏所有 @ 指令行，只看旁白與台詞。要編輯請關閉">純文本預覽：關</button>
+  <span id="status"></span>
+  <span class="grow"></span>
+  <label class="mut">每行最多 <input id="max" type="number" min="20" max="80" value="50" style="width:56px"> 字</label>
+  <button id="b-chars" title="載入遊戲的 chars.json，角色名單才會跟遊戲同步">載入 chars.json</button>
+</header>
+<main>
+  <aside>
+    <h4>大綱（點一下跳過去）</h4>
+    <div class="list" id="outline"></div>
+  </aside>
+  <div id="center">
+    <div id="bar">
+      <button id="chips-btn" title="點一下展開角色列表，點角色就會在游標那一行插入「id：「」」">角色 ▾</button><span class="mut">點一下展開，選角色就插入台詞行</span><div id="chips"></div>
+    </div>
+    <div id="find">
+      <input id="f-q" type="text" placeholder="搜尋">
+      <input id="f-r" type="text" placeholder="取代成">
+      <button id="f-next">下一個</button>
+      <button id="f-rep">取代</button>
+      <button id="f-all">全部取代</button>
+      <span id="f-cnt" class="mut"></span>
+      <button id="f-x">✕</button>
+    </div>
+    <div id="pvbox"><div id="pv-head"><label style="cursor:pointer;user-select:none"><input type="checkbox" id="pv-on" checked style="vertical-align:middle;margin-right:4px">對話框預覽（目前這一行，照遊戲的字體與寬度）</label><span id="pv-info"></span></div><div id="pv-wrap"><div id="pv-stage"><div id="pv-tb"><div id="pv-name"></div><div id="pv-text"></div></div></div></div></div>
+    <div id="sc"><div id="inner"><div id="hl"></div><textarea id="ta" spellcheck="false" autocomplete="off"></textarea></div></div>
+    <footer><span id="s-line"></span><span id="s-all"></span><span class="mut">🔒 的行是程式（@指令、*標籤、選項目標），不能在這裡改；其餘文字都可以寫。自動存在這個瀏覽器</span></footer>
+  </div>
+  <aside class="right">
+    <h4><span>檢查</span><span><button id="b-midfix" title="把句子中間的「。」改成「，」">中間句號→逗點</button> <button id="b-split" title="把超過字數的行依句子拆成多行">拆長行</button></span></h4>
+    <div class="list" id="lint"></div>
+  </aside>
+</main>
+<div id="meas"></div>
+<input id="file" type="file" accept=".txt,.md,text/plain" hidden>
+<input id="cfile" type="file" accept=".json,application/json" hidden>
+<dialog id="dlg"><div id="dlg-body"></div></dialog>
+
+<script>
+(() => {
+'use strict';
+const $ = s => document.querySelector(s);
+const ta = $('#ta'), hl = $('#hl'), sc = $('#sc');
+let plain = false;
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('writer_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('writer_' + k, JSON.stringify(v)); } catch (e) {} }
+};
+
+// ---------- 角色（內建一份快照；可載入 chars.json 更新）----------
+let chars = store.get('chars', null) || {
+  girl: { name: '小夜', color: '#ffb3c1', sprites: ['normal', 'smile', 'sad', 'inside'] },
+  unknown: { name: '？？？', color: '#cccccc', sprites: [] },
+  shihan: { name: '林詩涵', color: '#ffd6a5', sprites: ['normal', 'serious', 'nude'] },
+  youran: { name: '陳宥然', color: '#a9c9ff', sprites: [] },
+  class_flower: { name: '班花', color: '#7b79ec', sprites: ['flower1'] },
+  doctor: { name: '醫生', color: '#c2c2c2', sprites: [] }
+};
+function simplifyChars(d) {
+  const o = {};
+  Object.keys(d).forEach(k => { const v = d[k] || {}; o[k] = { name: v.name || k, color: v.color || '#ccc', sprites: Object.keys(v.sprites || {}) }; });
+  return o;
+}
+
+// ---------- 草稿 ----------
+let docs = store.get('docs', null) || { '新草稿': '旁白寫在這裡，一行一句。\nshihan：「角色台詞寫在這裡。」\n' };
+let cur = store.get('cur', null);
+if (!cur || !(cur in docs)) cur = Object.keys(docs)[0];
+let migrating = false;
+function saveDocs() { if (migrating) return; docs[cur] = ta.value; store.set('docs', docs); store.set('cur', cur); }
+function fillDrafts() {
+  const s = $('#drafts'); s.innerHTML = '';
+  Object.keys(docs).forEach(n => { const o = document.createElement('option'); o.value = o.textContent = n; s.appendChild(o); });
+  s.value = cur;
+}
+
+// ---------- 狀態列 ----------
+let stTimer;
+function status(msg, cls) { const s = $('#status'); s.textContent = msg; s.className = cls || ''; clearTimeout(stTimer); stTimer = setTimeout(() => { s.textContent = ''; }, 6000); }
+
+// ---------- 解析 ----------
+const MID_PERIOD = /。(?=[」』）)”’"'\s]*[^」』）)”’"'\s])/g;
+const SAY = /^([^：:「」@*#\s\-][^：:「」\s]{0,29})[：:](.*)$/;
+function kindOf(l) {
+  if (/^\s*#/.test(l)) return 'cmt';
+  if (/^@/.test(l)) return 'cmd';
+  if (/^\*[^\s*]/.test(l)) return 'lab';
+  if (/^-\s.*->/.test(l)) return 'opt';
+  if (SAY.test(l)) return 'say';
+  return 'txt';
+}
+// ---------- 鎖定：程式部分不能改 ----------
+// 鎖住：@指令行、*標籤行、選項行的「-> 目標」。可以改：旁白、台詞（含角色名）、# 註解、選項顯示的文字。
+// 做法：每次編輯後比對「鎖定項目清單」，和編輯前不一樣就整個退回。
+function lockKey(l) {
+  const k = kindOf(l);
+  if (k === 'cmd' || k === 'lab') return k + ':' + l;
+  if (k === 'opt') return 'opt->' + ((l.match(/->\s*(\S+)\s*$/) || [])[1] || '');
+  return null;
+}
+const lockKeys = t => t.split('\n').map(lockKey).filter(x => x !== null);
+const sameLocks = (a, b) => { const x = lockKeys(a), y = lockKeys(b); return x.length === y.length && x.every((v, i) => v === y[i]); };
+const bodyOf =l => { const m = l.match(SAY); return m ? m[2] : l; };
+function maxLen() { return Math.max(10, +$('#max').value || 50); }
+
+// ---------- 畫面（上色層）----------
+const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+let findQ = '';
+function renderLine(l, i, issues) {
+  const k = kindOf(l);
+  let html;
+  if (k === 'say') {
+    const m = l.match(SAY);
+    const id = m[1];
+    let pre = l.slice(0, l.length - m[2].length);
+    if (plain) { const key = idOfName(id); if (key) pre = chars[key].name + pre.slice(id.length); }   // 純文本預覽：角色 id 顯示成人名（只影響畫面）
+    html = `<span class="sp">${esc(pre)}</span>${esc(m[2])}`;
+  } else html = esc(l);
+  if (k === 'say' || k === 'txt') html = html.replace(/。(?=[」』）)”’"'\s]*[^」』）)”’"'\s])/g, '<span class="mid">。</span>');
+  if (findQ && k !== 'cmd' && k !== 'lab') {
+    const q = esc(findQ);
+    html = html.split(q).join('<mark>' + q + '</mark>');
+  }
+  const long = (k === 'say' || k === 'txt') && (bodyOf(l).length > maxLen() || boxLines(bodyOf(l)) > 2);
+  return `<div class="ln ${k}${k === 'cmd' || k === 'lab' ? ' locked' : ''}${long ? ' long' : ''}" data-i="${i}">${html || '​'}</div>`;
+}
+let lastLines = [], lastGood = '', prevSel = [0, 0];
+function render() {
+  lastGood = ta.value;
+  lastLines = ta.value.split('\n');
+  hl.innerHTML = lastLines.map((l, i) => renderLine(l, i)).join('');
+  markCur();
+  buildOutline();
+  buildLint();
+  stats();
+}
+function curLine() { return ta.value.slice(0, ta.selectionStart).split('\n').length - 1; }
+function markCur() {
+  const c = hl.querySelector('.cur'); if (c) c.classList.remove('cur');
+  const d = hl.children[curLine()]; if (d) d.classList.add('cur');
+  updatePreview();
+}
+// ---------- 對話框預覽：用遊戲同樣的字體、字寬、對話框寬度排版，看這一行會斷成幾行 ----------
+const meas = $('#meas'), lineCache = new Map();
+function boxLines(t) {                                   // 這段文字在遊戲對話框裡佔幾行（遊戲一次顯示 2 行）
+  if (lineCache.has(t)) return lineCache.get(t);
+  meas.textContent = t || '​';
+  const n = Math.max(1, Math.round(meas.offsetHeight / (32 * 1.7)));
+  if (lineCache.size > 5000) lineCache.clear();
+  lineCache.set(t, n); return n;
+}
+function fitPreview() {
+  const w = $('#pv-wrap').clientWidth || 600, k = w / 1216;
+  $('#pv-stage').style.transform = `scale(${k})`;
+  $('#pv-wrap').style.height = Math.round(300 * k) + 'px';
+}
+let pvOn = store.get('pvOn', true);
+function applyPvToggle() {
+  $('#pv-on').checked = pvOn;
+  $('#pv-wrap').style.display = pvOn ? '' : 'none';
+  $('#pv-info').style.display = pvOn ? '' : 'none';
+  $('#pv-head').style.marginBottom = pvOn ? '' : '0';
+  if (pvOn) { fitPreview(); updatePreview(); }
+}
+$('#pv-on').addEventListener('change', e => { pvOn = e.target.checked; store.set('pvOn', pvOn); applyPvToggle(); });
+function updatePreview() {
+  if (!pvOn) return;
+  const l = lastLines[curLine()] || '', k = kindOf(l);
+  const nm = $('#pv-name'), tx = $('#pv-text'), info = $('#pv-info');
+  if (k === 'say' || k === 'txt') {
+    const m = k === 'say' ? l.match(SAY) : null, id = m ? m[1] : '';
+    const key = id ? idOfName(id) : '';
+    nm.textContent = id ? (key ? chars[key].name : id) : '';
+    nm.style.color = '#fff'; nm.style.display = id ? '' : 'none';
+    const body = bodyOf(l); tx.textContent = body;
+    const n = boxLines(body);
+    tx.classList.toggle('over', n > 2);
+    info.textContent = n > 2 ? `⚠ 放不下：會排成 ${n} 行（對話框一次只顯示 2 行）` : `${n} 行・放得下`;
+    info.className = n > 2 ? 'bad' : 'ok';
+  } else {
+    nm.style.display = 'none'; tx.classList.remove('over'); tx.textContent = '';
+    info.textContent = k === 'cmd' || k === 'lab' || k === 'opt' ? '（這一行是程式，不會顯示在對話框）' : '';
+    info.className = '';
+  }
+}
+addEventListener('resize', fitPreview);
+function ensureVisible() {
+  const d = hl.children[curLine()]; if (!d) return;
+  const top = d.offsetTop + 16, bot = top + d.offsetHeight;
+  if (top < sc.scrollTop) sc.scrollTop = top - 20;
+  else if (bot > sc.scrollTop + sc.clientHeight - 40) sc.scrollTop = bot - sc.clientHeight + 80;
+}
+function stats() {
+  const ls = ta.value.split('\n'), i = curLine();
+  const text = ls.filter(l => { const k = kindOf(l); return k === 'say' || k === 'txt'; });
+  const chars_ = text.reduce((a, l) => a + bodyOf(l).length, 0);
+  $('#s-line').textContent = `第 ${i + 1} 行　本行 ${ls[i] ? ls[i].length : 0} 字`;
+  $('#s-all').textContent = `共 ${ls.length} 行・台詞與旁白 ${text.length} 行・${chars_} 字`;
+}
+
+// ---------- 大綱 ----------
+function goLine(i, select) {
+  const ls = ta.value.split('\n');
+  let pos = 0; for (let k = 0; k < i; k++) pos += ls[k].length + 1;
+  ta.focus(); ta.setSelectionRange(pos, pos + (select ? ls[i].length : 0));
+  markCur(); stats();
+  const d = hl.children[i]; if (d) sc.scrollTop = Math.max(0, d.offsetTop - sc.clientHeight / 3);
+}
+function listItem(parent, n, text, cls, fn) {
+  const d = document.createElement('div'); d.className = 'it ' + (cls || '');
+  d.innerHTML = `<span class="n">${n}</span><span class="t"></span>`;
+  d.querySelector('.t').textContent = text; d.onclick = fn; parent.appendChild(d);
+}
+function buildOutline() {
+  const o = $('#outline'); o.innerHTML = '';
+  lastLines.forEach((l, i) => {
+    if (/^@title\b/.test(l)) listItem(o, i + 1, '📖 ' + l.replace(/^@title\s*/, ''), '', () => goLine(i));
+    else if (/^\*[^\s*]/.test(l)) listItem(o, i + 1, '＊ ' + l.slice(1), '', () => goLine(i));
+    else if (/^\s*#\s*第/.test(l)) listItem(o, i + 1, l.replace(/^\s*#\s*/, ''), '', () => goLine(i));
+    else if (/^@choice\b/.test(l)) listItem(o, i + 1, '◇ 選項', '', () => goLine(i));
+    else if (/^@(ending|chapter|end)\b/.test(l)) listItem(o, i + 1, '■ ' + l, '', () => goLine(i));
+  });
+  if (!o.children.length) o.innerHTML = '<div class="it mut">還沒有標題或標籤。<br>用 @title、*標籤 或「# 第 N 場」就會出現在這裡。</div>';
+}
+
+// ---------- 檢查 ----------
+function issues() {
+  const out = [], ls = lastLines, labels = {};
+  ls.forEach((l, i) => { if (/^\*[^\s*]/.test(l)) { const n = l.slice(1).trim(); if (n in labels) out.push({ i, t: `標籤「${n}」重複（第 ${labels[n] + 1} 行也有）`, c: 'bad' }); else labels[n] = i; } });
+  ls.forEach((l, i) => {
+    const k = kindOf(l);
+    if (k === 'say') {
+      const id = l.match(SAY)[1];
+      if (!idOfName(id) && id !== '__n') out.push({ i, t: `不認得的角色「${id}」`, c: 'warn' });
+    }
+    if (k === 'say' || k === 'txt') {
+      const b = bodyOf(l);
+      if (boxLines(b) > 2) out.push({ i, t: `對話框放不下（會排成 ${boxLines(b)} 行，一次只顯示 2 行）：` + b.slice(0, 14) + '…', c: 'warn' });
+      else if (b.length > maxLen()) out.push({ i, t: `太長（${b.length} 字，上限 ${maxLen()}）：` + b.slice(0, 16) + '…', c: 'warn' });
+      if (MID_PERIOD.test(b)) out.push({ i, t: '句號在句子中間：' + b.slice(0, 18) + '…', c: 'warn' });
+      MID_PERIOD.lastIndex = 0;
+    }
+    let tg = null;
+    if (k === 'opt') tg = (l.match(/->\s*(\S+)\s*$/) || [])[1];
+    else if (/^@jump\s/.test(l)) tg = l.replace(/^@jump\s+/, '').trim();
+    else if (/^@if\s/.test(l)) tg = (l.match(/->\s*(\S+)\s*$/) || [])[1];
+    if (tg && !tg.includes('/') && !(tg in labels)) out.push({ i, t: `找不到標籤「${tg}」`, c: 'bad' });
+    if (/^@choice\b/.test(l) && !ls.slice(i + 1).some(x => /^@endchoice\b/.test(x))) out.push({ i, t: '@choice 沒有對應的 @endchoice', c: 'bad' });
+  });
+  return out;
+}
+function buildLint() {
+  const o = $('#lint'); o.innerHTML = '';
+  const is = issues();
+  is.forEach(x => listItem(o, x.i + 1, x.t, x.c, () => goLine(x.i)));
+  if (!is.length) o.innerHTML = '<div class="it" style="color:var(--ok)">✔ 沒有發現問題</div>';
+}
+
+// ---------- 角色名檢查（送回 / 輸出前）----------
+function unknownSpeakers() {
+  const o = {};
+  lastLines.forEach((l, i) => {
+    if (kindOf(l) !== 'say') return;
+    const id = l.match(SAY)[1];
+    if ((id.length <= 12 || /^[A-Za-z]\w{12,29}$/.test(id)) && id !== '__n' && !idOfName(id)) (o[id] = o[id] || []).push(i + 1);
+  });
+  return o;
+}
+function confirmSpeakers(verb) {
+  const u = unknownSpeakers(), ks = Object.keys(u);
+  if (!ks.length) return true;
+  const list = ks.map(n => `・「${n}」：第 ${u[n].slice(0, 6).join('、')} 行${u[n].length > 6 ? '…' : ''}`).join('\n');
+  return confirm(`這些名字不在角色名單裡（遊戲會把整行當旁白，不會顯示角色名）：\n${list}\n\n請確認有沒有打錯。仍要${verb}嗎？`);
+}
+// ---------- 寫入文字（保留瀏覽器的 Ctrl+Z）----------
+function replaceRange(a, b, text) {
+  if (plain) { status('純文本預覽是唯讀的，要編輯請先關閉「純文本預覽」', 'warn'); return; }
+  ta.focus(); ta.setSelectionRange(a, b);
+  if (!document.execCommand || !document.execCommand('insertText', false, text)) ta.setRangeText(text, a, b, 'end');
+  onInput();
+}
+function replaceAll(text) { replaceRange(0, ta.value.length, text); }
+
+// ---------- 句子拆行（與編輯器相同的規則）----------
+function splitText(text, max) {
+  const out = [];
+  const p = text.trim();
+  if (!p) return [text];
+  if (p.length <= max) return [p];
+  const sents = p.match(/[^。！？!?…]+[。！？!?…]*[」』）)]*|[^。！？!?…]+$/g) || [p];
+  let cur = '';
+  for (const s of sents) {
+    if ((cur + s).length <= max) { cur += s; continue; }
+    if (cur) { out.push(cur); cur = ''; }
+    if (s.length <= max) { cur = s; continue; }
+    const parts = s.match(/[^，、；,;：:]+[，、；,;：:]*/g) || [s];
+    for (const q of parts) {
+      if ((cur + q).length <= max) cur += q;
+      else {
+        if (cur) { out.push(cur); cur = ''; }
+        if (q.length <= max) cur = q;
+        else for (let k = 0; k < q.length; k += max) out.push(q.slice(k, k + max));
+      }
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+function splitLongLines(ls) {
+  const max = maxLen(), out = [];
+  ls.forEach(l => {
+    const k = kindOf(l);
+    if (k !== 'say' && k !== 'txt') { out.push(l); return; }
+    const m = l.match(SAY), pre = m ? l.slice(0, l.length - m[2].length) : '', b = m ? m[2] : l;
+    if (b.length <= max) { out.push(l); return; }
+    splitText(b, max).forEach(c => out.push(pre + c));
+  });
+  return out;
+}
+
+// （已移除「整理成遊戲格式」；格式問題改由右邊的「檢查」欄提醒）
+function idOfName(n) { return Object.keys(chars).find(k => chars[k].name === n || k === n) || ''; }
+
+// ---------- 事件 ----------
+let saveTimer;
+function onInput(e) {
+  if (e && e.isComposing) {                 // 注音/拼音組字中：只更新畫面上的文字層，讓正在打的字看得到；鎖定檢查與存檔等組字完成後再做
+    hl.innerHTML = ta.value.split('\n').map((l, i) => renderLine(l, i)).join('');
+    return;
+  }
+  if (!sameLocks(ta.value, lastGood)) {
+    ta.value = lastGood; ta.setSelectionRange(prevSel[0], prevSel[1]); markCur(); stats();
+    status('這是程式部分（@指令、*標籤、選項的「-> 目標」），在寫作工具不能改；要改請回場景編輯器', 'warn');
+    return;
+  }
+  render();
+  clearTimeout(saveTimer); saveTimer = setTimeout(saveDocs, 400);
+  ensureVisible();
+}
+ta.addEventListener('beforeinput', e => { if (!e.isComposing) prevSel = [ta.selectionStart, ta.selectionEnd]; });
+ta.addEventListener('compositionstart', () => { prevSel = [ta.selectionStart, ta.selectionEnd]; });
+ta.addEventListener('compositionend', () => onInput());
+ta.addEventListener('input', onInput);
+['keyup', 'click', 'mouseup'].forEach(e => ta.addEventListener(e, () => { markCur(); stats(); }));
+ta.addEventListener('keydown', e => {
+  if (e.key === 'Tab') { e.preventDefault(); replaceRange(ta.selectionStart, ta.selectionEnd, '  '); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveAndSync(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); openFind(); }
+});
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); openFind(); }
+  if (e.key === 'Escape' && $('#find').classList.contains('on')) closeFind();
+});
+document.addEventListener('selectionchange', () => { if (document.activeElement === ta) { markCur(); stats(); } });
+sc.addEventListener('mousedown', e => { if (e.target === sc || e.target === $('#inner')) { setTimeout(() => ta.focus(), 0); } });
+
+// ---------- 草稿操作 ----------
+$('#drafts').onchange = e => { saveDocs(); cur = e.target.value; ta.value = docs[cur]; render(); store.set('cur', cur); showLinked(); };
+// 新增章節：透過場景編輯器的伺服器，在遊戲裡建立 chapters/<id>.txt（附標題範本）並加進章節清單，然後變成連結到這一章的草稿
+$('#b-newch').onclick = async () => {
+  if (!/^https?:$/.test(location.protocol)) {
+    alert('新增章節要寫進遊戲的章節清單，需要從場景編輯器開啟寫作工具（網址 127.0.0.1:8010）。\n直接開檔案的版本請先用「新草稿」寫，之後到場景編輯器按「＋新增章節」建立。'); return;
+  }
+  let used = [];
+  try { used = ((await (await fetch('/chapters/index.json', { cache: 'no-store' })).json()).chapters || []).map(c => c.id); } catch (e) {}
+  let n = used.length; while (used.includes('ch' + n)) n++;
+  const id = (prompt('新章節的 id（英文字母開頭，可含數字、底線、連字號，例如 ch3）：', 'ch' + n) || '').trim(); if (!id) return;
+  const title = (prompt('新章節的標題：', '第 ' + n + ' 章') || '').trim(); if (!title) return;
+  if (id in docs && !confirm(`寫作工具裡已經有一份叫「${id}」的草稿，建立後會被新章節的內容取代。要繼續嗎？`)) return;
+  try {
+    const r = await fetch('/api/chapter/new', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, title }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || r.status);
+    const t = String((await (await fetch('/api/chapter/' + encodeURIComponent(id), { cache: 'no-store' })).json()).text).replace(/\r\n?/g, '\n');
+    saveDocs(); docs[id] = t; cur = id;
+    const mm = store.get('meta', {}) || {}; mm[id] = { chapter: id, ts: Date.now(), base: t }; store.set('meta', mm);
+    ta.value = t; fillDrafts(); render(); saveDocs(); showLinked();
+    ta.focus(); ta.setSelectionRange(t.length, t.length); markCur();
+    status(`已建立章節「${id}」並加進章節清單。從第三行開始寫；寫完按「送回場景編輯器」，或「輸出 .txt」`, 'ok');
+  } catch (e) { alert('新增章節失敗：' + e.message); }
+};
+$('#b-new').onclick = () => {
+  const n = (prompt('新草稿的名稱：', '第 N 章') || '').trim(); if (!n) return;
+  if (n in docs) { alert('已經有同名的草稿了'); return; }
+  saveDocs(); docs[n] = ''; cur = n; ta.value = ''; fillDrafts(); render(); saveDocs(); showLinked(); ta.focus();
+};
+$('#b-rename').onclick = () => {
+  const n = (prompt('把草稿改名為：', cur) || '').trim(); if (!n || n === cur) return;
+  if (n in docs) { alert('已經有同名的草稿了'); return; }
+  saveDocs(); const nd = {}; Object.keys(docs).forEach(k => { nd[k === cur ? n : k] = docs[k]; }); const mm = store.get('meta', {}) || {}; if (mm[cur]) { mm[n] = mm[cur]; delete mm[cur]; store.set('meta', mm); }
+  docs = nd; cur = n; fillDrafts(); saveDocs(); showLinked();
+};
+$('#b-del').onclick = () => {
+  if (Object.keys(docs).length < 2) { alert('至少要留一份草稿'); return; }
+  if (!confirm(`確定刪除草稿「${cur}」？刪掉就找不回來了。（想保留請先「輸出 .txt」）`)) return;
+  delete docs[cur]; cur = Object.keys(docs)[0]; ta.value = docs[cur]; fillDrafts(); render(); saveDocs(); showLinked();
+};
+
+// ---------- 載入 / 輸出 ----------
+$('#b-open').onclick = () => $('#file').click();
+$('#file').onchange = e => {
+  const f = e.target.files[0]; if (!f) return; e.target.value = '';
+  const r = new FileReader();
+  r.onload = () => {
+    const txt = String(r.result).replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+    let n = f.name.replace(/\.[^.]+$/, ''), k = n, x = 2;
+    while (k in docs) k = n + ' (' + (x++) + ')';
+    saveDocs(); docs[k] = txt; cur = k; ta.value = txt; fillDrafts(); render(); saveDocs(); showLinked();
+    status(`已載入「${f.name}」成為新草稿「${k}」（原來的草稿都還在）`, 'ok');
+  };
+  r.readAsText(f, 'utf-8');
+};
+function download(name, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+$('#b-export').onclick = () => {
+  saveDocs();
+  if (!confirmSpeakers('輸出')) return;
+  const is = issues().filter(x => x.c === 'bad');
+  if (is.length && !confirm(`還有 ${is.length} 個嚴重問題（例如找不到的標籤）。仍要輸出嗎？`)) return;
+  let name = /\.txt$/i.test(cur) ? cur : cur + '.txt';
+  name = (prompt('輸出的檔名（放進遊戲請用 chapters 資料夾裡的章節檔名，例如 ch3.txt）：', /^[\w\-]+\.txt$/.test(name) ? name : 'ch_new.txt') || '').trim();
+  if (!name) return;
+  if (!/\.txt$/i.test(name)) name += '.txt';
+  download(name, ta.value.replace(/\n+$/, '') + '\n');
+  status(`已輸出 ${name}（在瀏覽器的下載資料夾）`, 'ok');
+};
+$('#b-copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(ta.value); status('已複製全文', 'ok'); }
+  catch (e) { ta.select(); document.execCommand('copy'); status('已複製全文', 'ok'); }
+};
+$('#b-copytxt').onclick = async () => {
+  const ls = ta.value.split('\n').filter(l => kindOf(l) !== 'cmd'), t = ls.join('\n');
+  const ok = () => status(`已複製純文本（${ls.length} 行，不含 @ 指令）`, 'ok');
+  try { await navigator.clipboard.writeText(t); ok(); }
+  catch (e) {
+    const x = document.createElement('textarea'); x.value = t; document.body.appendChild(x); x.select();
+    try { document.execCommand('copy'); ok(); } catch (e2) { status('複製失敗，請手動選取', 'warn'); }
+    x.remove();
+  }
+};
+$('#b-chars').onclick = () => $('#cfile').click();
+$('#cfile').onchange = e => {
+  const f = e.target.files[0]; if (!f) return; e.target.value = '';
+  const r = new FileReader();
+  r.onload = () => {
+    try { chars = simplifyChars(JSON.parse(String(r.result).replace(/^﻿/, ''))); store.set('chars', chars); buildChips(); render(); status(`已載入 ${Object.keys(chars).length} 位角色`, 'ok'); }
+    catch (err) { alert('讀不懂這個檔案，請選遊戲資料夾裡的 chars.json'); }
+  };
+  r.readAsText(f, 'utf-8');
+};
+
+// ---------- 整理 / 修正 ----------
+$('#b-midfix').onclick = () => {
+  let n = 0;
+  const b = ta.value.split('\n').map(l => {
+    const k = kindOf(l); if (k !== 'say' && k !== 'txt') return l;
+    return l.replace(MID_PERIOD, () => { n++; return '，'; });
+  }).join('\n');
+  if (!n) { status('沒有句子中間的句號', 'ok'); return; }
+  replaceAll(b); status(`已把 ${n} 處中間的句號改成逗點（Ctrl+Z 可復原）`, 'ok');
+};
+$('#b-split').onclick = () => {
+  const a = ta.value.split('\n'), b = splitLongLines(a);
+  if (a.length === b.length) { status('沒有超過字數的行', 'ok'); return; }
+  replaceAll(b.join('\n')); status(`已拆行：多了 ${b.length - a.length} 行（Ctrl+Z 可復原）`, 'ok');
+};
+$('#max').onchange = () => { store.set('max', +$('#max').value); render(); };
+
+// ---------- 角色與指令插入 ----------
+function insertLines(text, caretBack) {
+  const ls = ta.value.split('\n'), i = curLine();
+  let end = 0; for (let k = 0; k <= i; k++) end += ls[k].length + (k < ls.length - 1 ? 1 : 0);
+  const empty = ls[i].trim() === '';
+  let a, ins;
+  if (empty) { a = end - ls[i].length; ins = text; replaceRange(a, a + ls[i].length, ins); }
+  else { a = end; ins = (end > 0 && ta.value[end - 1] !== '\n' ? '\n' : '') + text + '\n'; replaceRange(a, a, ins); }
+  const p = a + ins.length - (empty ? 0 : 1) - (caretBack || 0);
+  ta.setSelectionRange(p, p); markCur(); ensureVisible();
+}
+function buildChips() {
+  const c = $('#chips'); c.innerHTML = '';
+  Object.keys(chars).forEach(id => {
+    const b = document.createElement('button');
+    b.textContent = chars[id].name; b.title = `插入 ${id}：「」`; b.style.borderLeftColor = chars[id].color;
+    b.onmousedown = e => e.preventDefault();
+    b.onclick = () => insertLines(`${id}：「」`, 1);
+    c.appendChild(b);
+  });
+}
+// 角色列表：點「角色 ▾」展開，選一個角色後自動收起（用 fixed 定位避免被捲動區裁掉）
+(() => {
+  const btn = $('#chips-btn'), list = $('#chips');
+  const close = () => list.classList.remove('open');
+  btn.onmousedown = e => e.preventDefault();          // 不要搶走文字框的游標位置
+  btn.onclick = e => {
+    e.stopPropagation();
+    if (list.classList.contains('open')) { close(); return; }
+    const r = btn.getBoundingClientRect(); list.style.left = r.left + 'px'; list.style.top = (r.bottom + 4) + 'px'; list.classList.add('open');
+  };
+  list.addEventListener('click', close);
+  document.addEventListener('click', e => { if (!list.contains(e.target)) close(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  addEventListener('resize', close);
+})();
+
+// ---------- 搜尋 / 取代 ----------
+function openFind() {
+  $('#find').classList.add('on');
+  const s = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+  if (s && !s.includes('\n')) $('#f-q').value = s;
+  $('#f-q').focus(); $('#f-q').select(); applyFind();
+}
+function closeFind() { $('#find').classList.remove('on'); findQ = ''; render(); ta.focus(); }
+// 搜尋與取代只會碰「可以編輯的文字」：指令行、標籤行、選項的 -> 目標都不算
+function editableSpans() {
+  const out = []; let pos = 0;
+  ta.value.split('\n').forEach(l => {
+    const k = kindOf(l); let a = 0, b = l.length;
+    if (k === 'cmd' || k === 'lab') { a = b = 0; }
+    else if (k === 'opt') { const m = l.match(/^(-\s*)(.*?)(\s*->\s*\S+\s*)$/); if (m) { a = m[1].length; b = a + m[2].length; } else a = b = 0; }
+    if (b > a) out.push([pos + a, pos + b]);
+    pos += l.length + 1;
+  });
+  return out;
+}
+function occurrences(q) {
+  const out = []; if (!q) return out;
+  for (const [a, b] of editableSpans()) {
+    let p = a;
+    while ((p = ta.value.indexOf(q, p)) >= 0 && p + q.length <= b) { out.push(p); p += q.length; }
+  }
+  return out;
+}
+function applyFind() {
+  findQ = $('#f-q').value; render();
+  $('#f-cnt').textContent = findQ ? `${occurrences(findQ).length} 處` : '';
+}
+function findNext() {
+  const q = $('#f-q').value; if (!q) return;
+  const occ = occurrences(q);
+  if (!occ.length) { $('#f-cnt').textContent = '找不到'; return; }
+  const p = occ.find(x => x >= ta.selectionEnd) ?? occ[0];
+  ta.focus(); ta.setSelectionRange(p, p + q.length); markCur(); stats();
+  const d = hl.children[curLine()]; if (d) sc.scrollTop = Math.max(0, d.offsetTop - sc.clientHeight / 3);
+}
+$('#b-find').onclick = openFind;
+$('#f-q').oninput = applyFind;
+$('#f-q').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); findNext(); } };
+$('#f-next').onclick = findNext;
+$('#f-rep').onclick = () => {
+  const q = $('#f-q').value; if (!q) return;
+  if (ta.value.slice(ta.selectionStart, ta.selectionEnd) === q && occurrences(q).includes(ta.selectionStart)) replaceRange(ta.selectionStart, ta.selectionEnd, $('#f-r').value);
+  applyFind(); findNext();
+};
+$('#f-all').onclick = () => {
+  const q = $('#f-q').value; if (!q) return;
+  const occ = occurrences(q); if (!occ.length) return;
+  let t = ta.value;
+  for (let k = occ.length - 1; k >= 0; k--) t = t.slice(0, occ[k]) + $('#f-r').value + t.slice(occ[k] + q.length);
+  replaceAll(t); applyFind(); status(`已取代 ${occ.length} 處（只動文字，指令不受影響；Ctrl+Z 可復原）`, 'ok');
+};
+$('#f-x').onclick = closeFind;
+
+// ---------- 與場景編輯器連動 ----------
+// 場景編輯器按「送到寫作工具」會建立草稿並記下它對應哪一章；這裡按「送回」把內容放進 writer_outbox，由編輯器取回
+function metaOf(n) { const m = store.get('meta', {}) || {}; return m[n] || null; }
+function showLinked() {
+  const m = metaOf(cur);
+  $('#linked').textContent = m ? `（連結章節：${m.chapter}）` : '';
+  $('#b-back').disabled = !m; $('#b-sync').disabled = !m;
+  $('#b-back').title = m ? '把這份草稿送回場景編輯器（要在編輯器那邊按「從寫作工具取回」才會套用）' : '這份草稿不是從場景編輯器送來的，所以不知道要送回哪一章（請從編輯器按「✎ 送到寫作工具」）';
+}
+// 行差異（LCS）：送回前讓你看到「和編輯器送來時比，改了哪些行」
+function diffLines(a, b) {
+  let st = 0; while (st < a.length && st < b.length && a[st] === b[st]) st++;
+  let ea = a.length, eb = b.length; while (ea > st && eb > st && a[ea - 1] === b[eb - 1]) { ea--; eb--; }
+  const A = a.slice(st, ea), B = b.slice(st, eb), n = A.length, m = B.length, ops = [];
+  for (let i = 0; i < st; i++) ops.push({ t: '=', l: a[i], a: i, b: i });
+  if (n * m > 4e6) { A.forEach((l, i) => ops.push({ t: '-', l, a: st + i })); B.forEach((l, j) => ops.push({ t: '+', l, b: st + j })); }
+  else {
+    const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = A[i] === B[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (A[i] === B[j]) { ops.push({ t: '=', l: A[i], a: st + i, b: st + j }); i++; j++; }
+      else if (dp[i + 1][j] >= dp[i][j + 1]) { ops.push({ t: '-', l: A[i], a: st + i }); i++; }
+      else { ops.push({ t: '+', l: B[j], b: st + j }); j++; }
+    }
+    while (i < n) { ops.push({ t: '-', l: A[i], a: st + i }); i++; }
+    while (j < m) { ops.push({ t: '+', l: B[j], b: st + j }); j++; }
+  }
+  for (let k = ea; k < a.length; k++) ops.push({ t: '=', l: a[k], a: k, b: eb + (k - ea) });
+  return ops;
+}
+function showDiff(title, aText, bText, okText, onOk) {
+  const ops = diffLines(aText.split('\n'), bText.split('\n'));
+  const add = ops.filter(o => o.t === '+').length, del = ops.filter(o => o.t === '-').length;
+  const body = $('#dlg-body'); body.textContent = '';
+  const h = document.createElement('h3'); h.textContent = title; h.style.margin = '0 0 8px'; body.appendChild(h);
+  const sum = document.createElement('div'); sum.className = 'mut'; sum.style.marginBottom = '6px';
+  sum.textContent = add || del ? `新增 ${add} 行、刪除 ${del} 行（紅 = 送來時的、綠 = 現在的；一行被改動 = 刪 1 行加 1 行）` : '和送來時完全一樣，沒有任何改動';
+  body.appendChild(sum);
+  const list = document.createElement('div'); list.className = 'diff-box';
+  const near = new Array(ops.length).fill(false);
+  ops.forEach((o, i) => { if (o.t !== '=') for (let k = Math.max(0, i - 1); k <= Math.min(ops.length - 1, i + 1); k++) near[k] = true; });
+  let gap = false;
+  const gapRow = () => { const g = document.createElement('div'); g.className = 'dl gap'; g.textContent = '⋯'; list.appendChild(g); };
+  ops.forEach((o, i) => {
+    if (!near[i]) { gap = true; return; }
+    if (gap) { gapRow(); gap = false; }
+    const d = document.createElement('div'); d.className = 'dl ' + (o.t === '+' ? 'add' : o.t === '-' ? 'del' : 'eq');
+    const no = document.createElement('span'); no.className = 'no'; no.textContent = (o.t === '+' ? o.b : o.a) + 1;
+    const tx = document.createElement('span'); tx.textContent = (o.t === '+' ? '＋ ' : o.t === '-' ? '－ ' : '　 ') + (o.l === '' ? '（空行）' : o.l);
+    d.append(no, tx); list.appendChild(d);
+  });
+  if (gap) gapRow();
+  body.appendChild(list);
+  const btns = document.createElement('div'); btns.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:10px';
+  if (onOk) { const ok = document.createElement('button'); ok.className = 'pri'; ok.textContent = okText || '確定'; ok.onclick = () => { $('#dlg').close(); onOk(); }; btns.appendChild(ok); }
+  const no = document.createElement('button'); no.textContent = onOk ? '取消' : '關閉'; no.onclick = () => $('#dlg').close(); btns.appendChild(no);
+  body.appendChild(btns);
+  $('#dlg').showModal();
+}
+function sendBack(m) {
+  try { localStorage.setItem('writer_outbox', JSON.stringify({ chapter: m.chapter, text: ta.value, ts: Date.now() })); }
+  catch (e) { alert('送回失敗：瀏覽器不讓寫入儲存空間'); return; }
+  status(`已送回「${m.chapter}」。到場景編輯器按「⬇ 從寫作工具取回」就會套用`, 'ok');
+}
+// ---------- 儲存並同步：直接寫進章節檔（伺服器會先備份），場景編輯器會自動重新載入 ----------
+const normT = s => String(s).replace(/\r\n/g, '\n').replace(/\n+$/, '');
+async function syncToChapter() {
+  const m = metaOf(cur);
+  if (!m) return false;
+  if (!/^https?:$/.test(location.protocol)) { status('這個頁面不是從編輯器伺服器開啟的，無法同步（請用「啟動寫作工具.bat」）', 'warn'); return false; }
+  const id = m.chapter, text = ta.value;
+  let file;
+  try {
+    const r = await fetch('/api/chapter/' + encodeURIComponent(id), { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    file = (await r.json()).text.replace(/\r\n/g, '\n');
+  } catch (e) { status('同步失敗：讀不到章節檔，請確認編輯器伺服器還開著', 'warn'); return false; }
+  if (!sameLocks(file, text)) {
+    // 只提醒，不擋：文字以寫作工具為主。但程式部分（@指令、*標籤、選項目標）不一樣時，同步會連它們一起換成草稿的版本
+    const fk = lockKeys(file), tk = lockKeys(text), fs = new Set(fk), ts = new Set(tk);
+    const onlyFile = fk.filter(k => !ts.has(k)).length, onlyDraft = tk.filter(k => !fs.has(k)).length;
+    if (!confirm(`提醒：章節檔「${id}」的程式部分（@指令、*標籤、選項目標）和這份草稿不一樣（編輯器那邊改過指令？）。\n\n` +
+      `・只在章節檔裡有的：${onlyFile} 項（同步後會消失）\n・只在草稿裡有的：${onlyDraft} 項（同步後會出現）\n\n` +
+      `文字以寫作工具為主。繼續同步會用這份草稿整份取代章節檔，包含指令（舊檔會自動備份）。\n` +
+      `若編輯器那邊的指令比較新，請取消，回編輯器重新「送到寫作工具」。\n\n要繼續同步嗎？`)) { status(`沒有同步：「${id}」的程式部分和草稿不一樣`, 'warn'); return false; }
+  }
+  if (normT(file) === normT(text)) { status(`章節檔「${id}」已經是這個內容，不用同步`, 'ok'); return true; }
+  if (typeof m.base === 'string' && normT(file) !== normT(m.base) &&
+      !confirm(`章節檔「${id}」在你送來寫作工具之後又被改過（可能是編輯器那邊存過）。\n繼續同步會用這份草稿覆蓋它（舊檔會自動備份）。\n要繼續嗎？`)) return false;
+  if (!confirmSpeakers('同步')) return false;
+  const bad = issues().filter(x => x.c === 'bad');
+  if (bad.length && !confirm(`還有 ${bad.length} 個嚴重問題（例如找不到的標籤）。仍要同步嗎？`)) return false;
+  const body = text.replace(/\n*$/, file.endsWith('\n') ? '\n' : '');
+  try {
+    const r = await fetch('/api/chapter/' + encodeURIComponent(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: body }) });
+    if (!r.ok) throw new Error(r.status);
+  } catch (e) { status('同步失敗：章節檔沒有寫入（' + e.message + '）', 'warn'); return false; }
+  const meta = store.get('meta', {}) || {}; meta[cur] = Object.assign({}, meta[cur], { base: text, ts: Date.now() }); store.set('meta', meta);
+  try { localStorage.setItem('chapter_synced', JSON.stringify({ chapter: id, ts: Date.now() })); } catch (e) {}
+  status(`已同步到章節檔「${id}」（舊檔已備份），場景編輯器會自動重新載入`, 'ok');
+  return true;
+}
+async function saveAndSync() {
+  saveDocs();
+  if (metaOf(cur)) await syncToChapter();
+  else status('已儲存在瀏覽器（這份草稿不是從編輯器送來的，所以沒有同步；要放進遊戲請按「輸出 .txt」）', 'ok');
+}
+$('#b-sync').onclick = saveAndSync;
+$('#b-diff').onclick = () => {
+  const m = metaOf(cur);
+  if (!m || typeof m.base !== 'string') { alert('這份草稿沒有「送來時的版本」可以比較（請從場景編輯器按「✎ 送到寫作工具」建立）。'); return; }
+  showDiff('和場景編輯器送來時比，改了什麼', m.base, ta.value);
+};
+$('#b-back').onclick = () => {
+  const m = metaOf(cur); if (!m) return;
+  if (location.protocol === 'file:') { alert('這個頁面是用檔案方式開的，和場景編輯器不共用資料。\n請從場景編輯器按「✎ 送到寫作工具」開啟，或改用「輸出 .txt」手動放進 chapters/。'); return; }
+  saveDocs();
+  if (!confirmSpeakers('送回')) return;
+  const bad = issues().filter(x => x.c === 'bad');
+  if (bad.length && !confirm(`還有 ${bad.length} 個嚴重問題（例如找不到的標籤）。仍要送回嗎？`)) return;
+  if (typeof m.base === 'string') {
+    if (m.base === ta.value) { status('和送來時完全一樣，不需要送回', 'ok'); return; }
+    showDiff(`送回「${m.chapter}」前，確認這些改動`, m.base, ta.value, '確定送回', () => sendBack(m));
+  } else sendBack(m);
+};
+// 編輯器又送了新版本過來（或別的分頁改了草稿）→ 重新載入
+// 場景編輯器把章節存進檔案後（儲存、全章取代、角色改 id）：連結到那一章、而且沒有「未同步修改」的草稿，自動換成最新內容；
+// 有未同步的修改就先問你，不會悄悄蓋掉你的稿子
+async function refreshFromChapter(id) {
+  const meta = store.get('meta', {}) || {}, m = meta[id];
+  if (!m || !(id in docs) || !/^https?:$/.test(location.protocol)) return;
+  let file;
+  try { const r = await fetch('/api/chapter/' + encodeURIComponent(id), { cache: 'no-store' }); if (!r.ok) return; file = (await r.json()).text.replace(/\r\n/g, '\n'); } catch (e) { return; }
+  const draft = id === cur ? ta.value : docs[id];
+  if (normT(draft) === normT(file)) { if (typeof m.base !== 'string' || normT(m.base) !== normT(file)) { meta[id] = Object.assign({}, m, { base: file }); store.set('meta', meta); } return; }
+  const unsynced = typeof m.base !== 'string' || normT(draft) !== normT(m.base);        // 草稿有「還沒同步進檔案」的修改
+  if (unsynced && !confirm(`場景編輯器剛更新了章節「${id}」，但寫作工具裡這份草稿也有還沒同步的修改。\n\n確定 = 用編輯器的最新內容取代草稿（你在草稿裡還沒同步的修改會消失）\n取消 = 保留草稿不動（之後按「儲存並同步」會再問你要不要覆蓋）`)) { status(`⚠ 「${id}」在編輯器那邊有新版本，這份草稿保留不動`, 'warn'); return; }
+  docs[id] = file; meta[id] = Object.assign({}, m, { base: file, ts: Date.now() }); store.set('meta', meta);
+  if (id === cur) { const p = Math.min(ta.selectionStart, file.length); ta.value = file; render(); ta.setSelectionRange(p, p); markCur(); }
+  saveDocs();
+  status(`場景編輯器剛更新了「${id}」，已自動換成最新內容`, 'ok');
+}
+window.addEventListener('storage', e => {
+  if (e.key === 'chapter_saved' && e.newValue) {
+    try { const o = JSON.parse(e.newValue); (o.chapters === 'all' ? Object.keys(store.get('meta', {}) || {}) : o.chapters || []).forEach(id => refreshFromChapter(id)); } catch (x) {}
+    return;
+  }
+  if (e.key !== 'writer_docs' && e.key !== 'writer_cur') return;
+  docs = store.get('docs', docs) || docs; cur = store.get('cur', cur);
+  if (!(cur in docs)) cur = Object.keys(docs)[0];
+  fillDrafts(); ta.value = docs[cur]; render(); showLinked();
+  status('場景編輯器送來了新的內容', 'ok');
+});
+
+// ---------- 純文本預覽（唯讀，隱藏 @ 指令行）----------
+function applyPlain() {
+  sc.classList.toggle('plain', plain); ta.readOnly = plain;
+  const b = $('#b-plain'); b.classList.toggle('on', plain); b.textContent = '純文本預覽：' + (plain ? '開' : '關');
+}
+$('#b-plain').onclick = () => {
+  plain = !plain; store.set('plain', plain); applyPlain(); render();
+  if (plain) { const n = ta.value.split('\n').filter(l => kindOf(l) === 'cmd').length; status(`純文本預覽（唯讀）：已隱藏 ${n} 行 @ 指令`, 'ok'); }
+  else ta.focus();
+};
+// ---------- 啟動 ----------
+plain = !!store.get('plain', false); applyPlain();
+const savedMax = store.get('max', null); if (savedMax) $('#max').value = savedMax;
+fillDrafts(); buildChips();
+ta.value = docs[cur];
+function buildReview(data, o, cfg) {
+  const nm = k => (chars[k] && chars[k].name) || k;
+  const out = [], flagSet = {}, flagUsed = {}, problems = [];
+  const head = [
+    '# 視覺小說劇本（供審稿用）',
+    '',
+    '【請審稿者檢查】',
+    '1. 劇情邏輯：前後矛盾、時間線或地點錯亂、角色知道不該知道的事、動機不合理。',
+    '2. 角色一致性：口吻、稱呼、性格、關係在各章是否一致。',
+    '3. 分支與旗標：選項是否導向正確的段落，條件判斷是否可能永遠不成立，結局是否能被走到。',
+    '4. 文筆：語病、重複、突兀的轉折。',
+    '請用「章節 + 行號 [N]」指出問題位置，並說明理由與建議，不需要改寫整段。',
+    '',
+    '【閱讀說明】',
+    '- 每行開頭的 [N] 是該行在原始章節檔裡的行號。',
+    '- 「名字：「…」」是角色台詞；沒有名字的行是旁白。',
+    '- ◆ 是段落標籤，◇ 是玩家要做的選擇（‣ 是選項與它跳去的標籤）。',
+    '- 〔…〕是舞台與流程提示（場景切換、登場退場、旗標、條件跳轉、結局），不是台詞。',
+    '- 台詞內容用 (…) 括起來的，是角色的內心獨白（作者刻意的格式，不是引號漏寫）。',
+    '- 旗標：「設定旗標」會改變數值，「條件跳轉」依數值決定要不要跳；不成立就繼續往下讀。',
+    '',
+    '【角色名單】',
+    ...Object.keys(chars).map(k => `- ${chars[k].name}（${k}）`),
+    '',
+    '【章節順序】',
+    ...cfg.chapters.map((c, i) => `${i + 1}. ${c.id}　${c.title}`),
+  ];
+  cfg.chapters.forEach((c, ci) => {
+    const lines = data[c.id];
+    out.push('', '='.repeat(36), `第 ${ci + 1} 章｜${c.id}｜${c.title}`, '='.repeat(36));
+    if (!lines) { out.push('（這一章讀取失敗）'); problems.push(`${c.id}：讀取失敗`); return; }
+    const labels = new Map(), targets = [];
+    let bg = null; const spr = { left: null, center: null, right: null };
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim(); if (!t) continue;
+      const n = '[' + (i + 1) + '] ';
+      if (t[0] === '#') { if (o.notes) out.push(n + '（作者註解）' + t.replace(/^#\s*/, '')); continue; }
+      if (t[0] === '*') { const lb = t.slice(1).trim(); labels.set(lb, i + 1); out.push(n + '◆ 段落「' + lb + '」'); continue; }
+      if (t[0] === '@') {
+        const m = t.match(/^@(\w+)\s*(.*)$/); if (!m) continue;
+        const cmd = m[1], arg = m[2].trim(), a = arg.split(/\s+/);
+        if (cmd === 'choice') {
+          out.push(n + '◇ 玩家選擇：');
+          while (++i < lines.length) {
+            const l = lines[i].trim();
+            if (l.startsWith('@endchoice')) break;
+            const mo = l.match(/^-\s*(.+?)\s*->\s*(\S+)$/);
+            if (mo) { targets.push([i + 1, mo[2]]); out.push(`      ‣ ${mo[1]} → 跳到「${mo[2]}」`); }
+          }
+        } else if (cmd === 'title') out.push(n + `〔章節標題：${arg}〕`);
+        else if (cmd === 'marquee') out.push(n + `〔視角切換：${arg}〕`);
+        else if (cmd === 'set') {
+          out.push(n + `〔設定旗標：${arg}〕`);
+          const f = arg.match(/^(\w+)\s*(?:\+=|-=|=)/); if (f) (flagSet[f[1]] = flagSet[f[1]] || []).push(`${c.id}[${i + 1}]`);
+        } else if (cmd === 'if') {
+          const mi = arg.match(/^(.+?)\s*->\s*(\S+)$/);
+          if (mi) {
+            out.push(n + `〔條件跳轉：若 ${mi[1]} 成立 → 跳到「${mi[2]}」；不成立就繼續往下〕`); targets.push([i + 1, mi[2]]);
+            const f = mi[1].match(/^(\w+)/); if (f) (flagUsed[f[1]] = flagUsed[f[1]] || []).push(`${c.id}[${i + 1}]`);
+          } else out.push(n + `〔條件跳轉：${arg}〕`);
+        } else if (cmd === 'jump') { out.push(n + `〔直接跳到「${a[0]}」〕`); targets.push([i + 1, a[0]]); }
+        else if (cmd === 'ending') out.push(n + `〔結局：${arg}〕`);
+        else if (cmd === 'chapter') out.push(n + `〔換到章節：${arg}〕`);
+        else if (cmd === 'end') out.push(n + '〔結束畫面：顯示結束圖後回到標題（只代表目前遊戲到這裡結束，不是作者寫的字）〕');
+        else if (o.stage) {
+          if (cmd === 'bg') {
+            const name = a[0] === 'off' || !a[0] ? null : a[0];
+            if (name !== bg) { out.push(n + (name ? '〔場景切換〕' : '〔背景關閉〕')); bg = name; }
+          } else if (cmd === 'show') {
+            const pos = a[2] || 'center', was = Object.values(spr).includes(a[0]);
+            for (const p of Object.keys(spr)) if (p !== pos && spr[p] === a[0]) spr[p] = null;
+            spr[pos] = a[0];
+            out.push(n + (was ? `〔${nm(a[0])} 表情／位置變化：${a[1] || ''}〕` : `〔登場：${nm(a[0])}${a[1] ? '（' + a[1] + '）' : ''}〕`));
+          } else if (cmd === 'hide') {
+            const gone = Object.keys(spr).filter(p => spr[p] && (a[0] === 'all' || p === a[0] || spr[p] === a[0])).map(p => nm(spr[p]));
+            Object.keys(spr).forEach(p => { if (spr[p] && (a[0] === 'all' || p === a[0] || spr[p] === a[0])) spr[p] = null; });
+            if (gone.length) out.push(n + `〔退場：${gone.join('、')}〕`);
+          } else if (cmd === 'cg') out.push(n + (a[0] === 'off' || !a[0] ? '〔CG 結束〕' : '〔CG 出現〕'));
+          else if (cmd === 'pic') out.push(n + (a[0] === 'off' || !a[0] ? '〔插圖收起〕' : '〔插圖出現〕'));
+        }
+        continue;
+      }
+      if (/^-\s.*->/.test(t)) continue;
+      const d = t.match(/^([^：:]{1,30})[：:]\s*(.*)$/);
+      const key = d && Object.keys(chars).find(k => k === d[1] || chars[k].name === d[1]);
+      out.push(n + (key ? `${nm(key)}：${d[2]}` : t));
+    }
+    const hit = new Set(targets.map(x => x[1]));
+    targets.filter(x => !labels.has(x[1])).forEach(x => problems.push(`${c.id}[${x[0]}] 跳到不存在的段落「${x[1]}」`));
+    [...labels.keys()].filter(l => !hit.has(l)).forEach(l => problems.push(`${c.id}[${labels.get(l)}] 段落「${l}」沒有任何地方跳到（可能只能順著往下讀到）`));
+  });
+  Object.keys(flagSet).filter(f => !flagUsed[f]).forEach(f => problems.push(`旗標「${f}」有設定（${flagSet[f].slice(0, 3).join('、')}），但從來沒被條件判斷用到`));
+  Object.keys(flagUsed).filter(f => !flagSet[f]).forEach(f => problems.push(`旗標「${f}」被條件判斷用到（${flagUsed[f].slice(0, 3).join('、')}），但從來沒設定過（永遠是預設值）`));
+  const tail = ['', '='.repeat(36), '【程式自動檢查（只看結構，供參考）】', ...(problems.length ? problems.map(x => '- ' + x) : ['- 沒有發現結構上的問題'])];
+  return head.concat(out, tail).join('\n') + '\n';
+}
+
+// ---------- 匯出全部章節給 AI 審稿（從場景編輯器搬過來）----------
+// 每一章優先用寫作工具裡的草稿（含還沒同步的修改），沒有草稿就讀章節檔；目前這份用文字框裡的內容
+async function loadReviewData(cfg) {
+  const out = {};
+  saveDocs();
+  await Promise.all(cfg.chapters.map(async c => {
+    if (c.id === cur) { out[c.id] = ta.value.replace(/\r\n?/g, '\n').split('\n'); return; }
+    if (typeof docs[c.id] === 'string') { out[c.id] = docs[c.id].replace(/\r\n?/g, '\n').split('\n'); return; }
+    try { const d = await (await fetch('/api/chapter/' + encodeURIComponent(c.id), { cache: 'no-store' })).json(); out[c.id] = String(d.text).replace(/\r\n?/g, '\n').split('\n'); } catch (e) { out[c.id] = null; }
+  }));
+  return out;
+}
+async function showReviewExport() {
+  let cfg;
+  try { cfg = await (await fetch('/chapters/index.json', { cache: 'no-store' })).json(); }
+  catch (e) { alert('讀不到章節清單。請從「啟動編輯器.bat」開啟的網址使用寫作工具（http://127.0.0.1:8010/tools/writer/writer.html）。'); return; }
+  const body = $('#dlg-body'); body.textContent = '';
+  const h = document.createElement('h3'); h.textContent = '匯出全部章節（給 AI 審稿）'; h.style.margin = '0 0 8px'; body.appendChild(h);
+  const note = document.createElement('div'); note.className = 'mut';
+  note.textContent = '把所有章節合成一份純文字：旁白、台詞（角色換成人名）、選項與分支、旗標與條件、登場退場，每行附原檔行號 [N]，最前面有給審稿者的檢查說明，最後面有程式自動檢查的結構問題。每一章優先用這裡的草稿（含還沒同步的修改）。';
+  const mkCk = (txt, on) => { const c = document.createElement('input'); c.type = 'checkbox'; c.checked = on; const l = document.createElement('label'); l.style.display = 'block'; l.append(c, document.createTextNode(' ' + txt)); return [c, l]; };
+  const [cNotes, lNotes] = mkCk('包含 # 註解（作者自己的備忘）', true);
+  const [cStage, lStage] = mkCk('包含舞台提示（場景切換、登場退場、CG）', true);
+  const info = document.createElement('div'); info.className = 'mut'; info.textContent = '讀取全部章節中…';
+  const prev = document.createElement('textarea'); prev.readOnly = true; prev.style.cssText = 'width:100%;height:36vh;font-size:13px;margin:6px 0';
+  const btns = document.createElement('div'); btns.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:10px';
+  const dl = document.createElement('button'); dl.className = 'pri'; dl.textContent = '下載 .txt';
+  const cp = document.createElement('button'); cp.textContent = '複製全文';
+  const cl = document.createElement('button'); cl.textContent = '關閉'; cl.onclick = () => $('#dlg').close();
+  btns.append(dl, cp, cl);
+  body.append(note, lNotes, lStage, info, prev, btns);
+  $('#dlg').showModal();
+  const data = await loadReviewData(cfg);
+  let text = '';
+  const build = () => {
+    text = buildReview(data, { notes: cNotes.checked, stage: cStage.checked }, cfg);
+    prev.value = text;
+    info.textContent = `共 ${cfg.chapters.length} 章，${text.length.toLocaleString()} 字（約 ${Math.round(text.length * 1.3 / 1000)}K tokens，貼進 AI 對話前請確認它放得下）`;
+  };
+  cNotes.onchange = cStage.onchange = build; build();
+  dl.onclick = () => {
+    const d = new Date(), pad = x => String(x).padStart(2, '0');
+    download(`劇本審稿用_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.txt`, '﻿' + text);
+    status('已下載審稿用文字檔（在瀏覽器的下載資料夾）', 'ok');
+  };
+  cp.onclick = async () => {
+    try { await navigator.clipboard.writeText(text); status('已複製全文，可以直接貼給 AI', 'ok'); }
+    catch (e) { prev.select(); document.execCommand('copy'); status('已複製全文，可以直接貼給 AI', 'ok'); }
+  };
+}
+$('#b-review').onclick = showReviewExport;
+
+// ---------- 全部草稿搜尋與取代（從場景編輯器的「全章搜尋」移過來；搜的是寫作工具裡的草稿）----------
+function gsEditable(l) { const k = kindOf(l); return k !== 'cmd' && k !== 'lab'; }              // 指令與標籤行不搜、不取代
+function gsReplaceLine(l, key, to) {
+  const k = kindOf(l);
+  if (k === 'cmd' || k === 'lab') return l;
+  if (k === 'opt') { const m = l.match(/^(-\s*)(.*?)(\s*->\s*\S+\s*)$/); return m ? m[1] + m[2].split(key).join(to) + m[3] : l; }   // 選項只換顯示的文字，不動「-> 目標」
+  return l.split(key).join(to);
+}
+function gsDocLines(id) { return (id === cur ? ta.value : docs[id]).replace(/\r\n?/g, '\n').split('\n'); }
+function gsGoto(id, i) {
+  $('#dlg').close();
+  if (id !== cur) { saveDocs(); cur = id; $('#drafts').value = id; ta.value = docs[id]; render(); store.set('cur', cur); showLinked(); }
+  ta.focus(); goLine(i, true);
+}
+function showGlobalSearch() {
+  saveDocs();
+  const body = $('#dlg-body'); body.textContent = '';
+  const h = document.createElement('h3'); h.textContent = '全部草稿搜尋與取代'; h.style.margin = '0 0 8px'; body.appendChild(h);
+  const q = document.createElement('input'); q.type = 'text'; q.placeholder = '要找的文字，例如角色名、一句台詞、@bg 檔名'; q.style.width = '280px';
+  const only = document.createElement('input'); only.type = 'checkbox';
+  const ol = document.createElement('label'); ol.append(only, document.createTextNode(' 只找台詞與旁白（不含指令）'));
+  const r1 = document.createElement('div'); r1.style.cssText = 'display:flex;gap:10px;align-items:center;margin-bottom:6px'; r1.append(q, ol);
+  const rp = document.createElement('input'); rp.type = 'text'; rp.placeholder = '取代成（可留空 = 刪掉）'; rp.style.width = '280px';
+  const rb = document.createElement('button'); rb.textContent = '全部取代';
+  const r2 = document.createElement('div'); r2.style.cssText = 'display:flex;gap:10px;align-items:center;margin-bottom:6px'; r2.append(rp, rb);
+  const note = document.createElement('div'); note.className = 'mut';
+  note.textContent = '搜尋範圍是這個寫作工具裡的全部草稿。取代只動台詞、旁白、註解與選項的顯示文字，不碰指令、標籤與選項目標；目前這份的取代可以 Ctrl+Z 復原。取代後記得按「儲存並同步」。點結果可以跳過去。';
+  const info = document.createElement('div'); info.className = 'mut'; info.style.margin = '6px 0';
+  const res = document.createElement('div'); res.style.cssText = 'max-height:42vh;overflow:auto;border:1px solid var(--line);border-radius:6px;margin-bottom:8px';
+  const btns = document.createElement('div'); btns.style.cssText = 'display:flex;justify-content:flex-end';
+  const cb = document.createElement('button'); cb.textContent = '關閉'; cb.onclick = () => $('#dlg').close(); btns.appendChild(cb);
+  body.append(r1, r2, note, info, res, btns);
+  $('#dlg').showModal(); q.focus();
+  const names = () => Object.keys(docs);
+  const draw = () => {
+    res.textContent = '';
+    const key = q.value;
+    if (!key) { info.textContent = `共 ${names().length} 份草稿。輸入要找的文字。`; rb.disabled = true; return; }
+    const ms = [];
+    names().forEach(id => gsDocLines(id).forEach((l, i) => { if (l.includes(key) && (!only.checked || gsEditable(l))) ms.push({ id, i, l }); }));
+    const rc = names().reduce((n, id) => n + gsDocLines(id).filter(l => gsEditable(l) && l.includes(key)).length, 0);
+    info.textContent = `找到 ${ms.length} 行（${new Set(ms.map(x => x.id)).size} 份草稿）；其中 ${rc} 行可以取代`;
+    rb.disabled = !rc;
+    let last = null;
+    ms.slice(0, 400).forEach(x => {
+      if (x.id !== last) { last = x.id; const t = document.createElement('div'); t.textContent = x.id; t.style.cssText = 'padding:3px 8px;background:#1b2030;color:var(--mut);font-size:12px;position:sticky;top:0'; res.appendChild(t); }
+      const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:8px;align-items:flex-start;padding:2px 8px;cursor:pointer';
+      const no = document.createElement('span'); no.className = 'mut'; no.style.cssText = 'min-width:3em;text-align:right;flex:none'; no.textContent = x.i + 1;
+      const tx = document.createElement('span'); tx.style.cssText = 'flex:1;word-break:break-all';
+      x.l.split(key).forEach((part, pi) => { if (pi) { const mk = document.createElement('mark'); mk.textContent = key; mk.style.cssText = 'background:#ffd96655;color:inherit;border-radius:2px'; tx.appendChild(mk); } tx.appendChild(document.createTextNode(part)); });
+      row.append(no, tx); row.onmouseenter = () => { row.style.background = '#1c2335'; }; row.onmouseleave = () => { row.style.background = ''; };
+      row.onclick = () => gsGoto(x.id, x.i); res.appendChild(row);
+    });
+    if (ms.length > 400) { const more = document.createElement('div'); more.className = 'mut'; more.style.padding = '4px 8px'; more.textContent = `還有 ${ms.length - 400} 行沒列出，請把搜尋字再寫長一點。`; res.appendChild(more); }
+  };
+  q.oninput = draw; only.onchange = draw;
+  rb.onclick = () => {
+    const key = q.value, to = rp.value;
+    if (!key || key === to) return;
+    const per = names().map(id => ({ id, n: gsDocLines(id).filter(l => gsEditable(l) && l.includes(key)).length })).filter(x => x.n);
+    const total = per.reduce((n, x) => n + x.n, 0);
+    if (!total) return;
+    if (!confirm(`把「${key}」換成「${to}」？\n\n${per.map(x => `${x.id}：${x.n} 行`).join('\n')}\n\n只改這個寫作工具裡的草稿，不會直接寫進章節檔；要放進遊戲請之後按「儲存並同步」。` + (per.some(x => x.id === cur) ? '\n目前這份的取代可以 Ctrl+Z 復原。' : ''))) return;
+    per.forEach(x => {
+      if (x.id === cur) return;
+      docs[x.id] = gsDocLines(x.id).map(l => gsReplaceLine(l, key, to)).join('\n');
+    });
+    $('#dlg').close();                                   // 先關掉對話框，文字框才能接受輸入（這樣目前這份的取代也能用 Ctrl+Z 復原）
+    if (per.some(x => x.id === cur)) replaceAll(gsDocLines(cur).map(l => gsReplaceLine(l, key, to)).join('\n'));
+    saveDocs();
+    status(`已取代 ${total} 行（${per.map(x => x.id).join('、')}）；記得按「儲存並同步」`, 'ok');
+  };
+  draw();
+}
+$('#b-gsearch').onclick = showGlobalSearch;
+window.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); e.stopPropagation(); showGlobalSearch(); }
+}, true);
+applyPvToggle(); fitPreview(); render(); showLinked();
+// 從編輯器伺服器開啟時，自動讀最新的 chars.json（角色改名、新增、刪除都會同步）
+if (/^https?:$/.test(location.protocol)) {
+  fetch('/chars.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject()).then(d => { chars = simplifyChars(d); store.set('chars', chars); buildChips(); render(); }).catch(() => {});
+}
+// 章節 id 改過（例如 ch0→ch1）時，把舊草稿的名稱對回現在的章節：依草稿裡 @title 的「第N章」去對應 chapters/index.json
+async function migrateChapterIds() {
+  const cfg = await fetch('/chapters/index.json', { cache: 'no-store' }).then(r => r.json());
+  const tok = t => { const m = String(t || '').match(/第\s*([一二三四五六七八九十\d]+)\s*章/); return m ? '第' + m[1] + '章' : null; };
+  const byTok = {}; cfg.chapters.forEach(c => { const k = tok(c.title); if (k) byTok[k] = c.id; });
+  const idOfText = text => { const m = String(text || '').match(/^@title[ \t\u3000]*(.+)$/m); return m ? byTok[tok(m[1])] || null : null; };
+  const rawDocs = store.get('docs', null) || {}, meta = store.get('meta', {}) || {};
+  const map = {};
+  Object.keys(rawDocs).forEach(n => { if (/^ch\d+$/.test(n)) { const id = idOfText(rawDocs[n]); if (id && id !== n) map[n] = id; } });
+  if (!Object.keys(map).length) return false;
+  const targets = new Set(Object.values(map)), ren = {};
+  Object.keys(rawDocs).forEach(n => { ren[n] = n in map ? map[n] : (targets.has(n) ? n + '（舊）' : n); });
+  const nd = {}, nm = {};
+  Object.keys(rawDocs).forEach(n => { nd[ren[n]] = rawDocs[n]; });
+  Object.keys(meta).forEach(k => { const nk = ren[k] || k; nm[nk] = Object.assign({}, meta[k], meta[k] && meta[k].chapter in map ? { chapter: map[meta[k].chapter] } : {}); });
+  migrating = true;
+  store.set('docs', nd); store.set('meta', nm);
+  const c = store.get('cur', null); if (c) store.set('cur', ren[c] || c);
+  try {
+    const o = JSON.parse(localStorage.getItem('writer_outbox') || 'null');
+    if (o && o.chapter in map) { o.chapter = map[o.chapter]; localStorage.setItem('writer_outbox', JSON.stringify(o)); }
+  } catch (e) {}
+  return true;
+}
+if (/^https?:$/.test(location.protocol)) migrateChapterIds().then(changed => { if (changed) location.reload(); }).catch(() => {});
+window.addEventListener('beforeunload', saveDocs);
+})();
+</script>
+</body>
+</html>

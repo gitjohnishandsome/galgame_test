@@ -5,7 +5,7 @@
 然後打開  http://127.0.0.1:8010/tools/editor/index.html
 
 它做兩件事：
-  1. 把整個專案資料夾當靜態網站提供（和 start.bat 一樣，編輯器的預覽用的就是真正的遊戲）。
+  1. 把整個專案資料夾當靜態網站提供（和 啟動遊戲.bat 一樣，編輯器的預覽用的就是真正的遊戲）。
   2. 提供讓編輯器「讀 / 寫劇情檔」的小 API。
 
 安全：只綁定 127.0.0.1（別台電腦連不到）、檢查 Host / Origin、只允許寫 chapters/<id>.txt，
@@ -86,6 +86,25 @@ class Handler(SimpleHTTPRequestHandler):
             return super().do_GET()
         if path == "/api/assets":
             return self.send_json(list_assets())
+        if path == "/api/asset/refs":
+            q = parse_qs(urlparse(self.path).query)
+            d, name = (q.get("dir") or [""])[0], (q.get("name") or [""])[0]
+            if not asset_path(d, name):
+                return self.fail(404, "找不到這個檔案")
+            return self.send_json({"refs": asset_refs(d, name)})
+        if path == "/api/chars/refs":
+            q = parse_qs(urlparse(self.path).query)
+            info = char_refs((q.get("id") or [""])[0])
+            if info is None:
+                return self.fail(404, "找不到這個角色")
+            return self.send_json(info)
+        if path == "/api/chars/sprite/refs":
+            q = parse_qs(urlparse(self.path).query)
+            char, expr = (q.get("char") or [""])[0], (q.get("expr") or [""])[0]
+            info = sprite_info(char, expr)
+            if info is None:
+                return self.fail(404, "這個角色或表情沒有登記")
+            return self.send_json(info)
         m = re.fullmatch(r"/api/chapter/([^/]+)", path)
         if m:
             cid = m.group(1)
@@ -146,7 +165,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.handle_upload()
         handlers = {
             "/api/chars/sprite": register_sprite,
+            "/api/chars/sprite/delete": delete_sprite,
+            "/api/chars/edit": edit_character,
+            "/api/chars/delete": delete_character,
             "/api/chars/add": add_character,
+            "/api/chars/color": set_character_color,
+            "/api/asset/delete": delete_asset,
             "/api/chapter/new": new_chapter,
             "/api/chapters/save": save_chapters,
         }
@@ -164,7 +188,7 @@ class Handler(SimpleHTTPRequestHandler):
             status, msg = fn(body)
         except Exception as e:                                  # 不要讓一個壞請求把連線弄斷
             return self.fail(500, f"伺服器錯誤：{e}")
-        return self.send_json({"ok": True} if status == 200 else {"error": msg}, status)
+        return self.send_json({"ok": True, "msg": msg} if status == 200 else {"error": msg}, status)
 
 
 def handle_upload_impl(handler):
@@ -232,6 +256,138 @@ def register_sprite(body):
     return 200, "ok"
 
 
+def sprite_info(char, expr):
+    """某個已登記的立繪：檔名、還有哪些章節的 @show 在用它、有沒有別的表情共用同一個檔案"""
+    data, _ = read_json_file(ROOT / "chars.json")
+    sp = (data.get(char) or {}).get("sprites") or {}
+    if expr not in sp:
+        return None
+    fname = sp[expr]
+    uses = []
+    pat = re.compile(r"^\s*@show\s+" + re.escape(char) + r"\s+" + re.escape(expr) + r"(\s|$)")
+    for f in sorted(CHAPTERS.glob("*.txt")):
+        for i, line in enumerate(f.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+            if pat.match(line):
+                uses.append(f"{f.stem} 第 {i} 行")
+    shared = [f"{c}/{e}" for c, v in data.items() for e, fn in (v.get("sprites") or {}).items() if fn == fname and not (c == char and e == expr)]
+    return {"file": fname, "uses": uses, "shared": shared, "exists": (ROOT / "assets" / "chars" / fname).is_file()}
+
+
+def delete_sprite(body):
+    """刪除已登記的立繪：從 chars.json 拿掉這個表情；trash=true 時圖檔也搬到 tools/editor_trash/（別的表情還在共用同一個檔案就不搬）"""
+    char, expr, trash = body.get("char"), body.get("expr"), bool(body.get("trash"))
+    if not isinstance(char, str) or not isinstance(expr, str):
+        return 400, "參數錯誤"
+    info = sprite_info(char, expr)
+    if info is None:
+        return 404, "這個角色或表情沒有登記"
+    f = ROOT / "chars.json"
+    data, raw = read_json_file(f)
+    del data[char]["sprites"][expr]
+    write_json_file(f, data, raw)
+    if trash and info["exists"] and not info["shared"]:
+        delete_asset({"dir": "chars", "name": info["file"]})
+    return 200, "ok"
+
+
+def char_refs(cid):
+    """某個角色在各章節被用到的次數：「id：台詞」、@show / @hide、以及用顯示名稱當說話者的台詞"""
+    data, _ = read_json_file(ROOT / "chars.json")
+    if cid not in data:
+        return None
+    name = data[cid].get("name", "")
+    say = re.compile(r"^\s*" + re.escape(cid) + r"[：:]")
+    cmd = re.compile(r"^\s*@(?:show|hide)\s+" + re.escape(cid) + r"(?:\s|$)")
+    byname = re.compile(r"^\s*" + re.escape(name) + r"[：:]") if name else None
+    out = {"say": 0, "cmd": 0, "byName": 0, "chapters": []}
+    for f in sorted(CHAPTERS.glob("*.txt")):
+        n = 0
+        for line in f.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if say.match(line):
+                out["say"] += 1; n += 1
+            elif cmd.match(line):
+                out["cmd"] += 1; n += 1
+            elif byname and byname.match(line):
+                out["byName"] += 1; n += 1
+        if n:
+            out["chapters"].append(f"{f.stem}（{n} 行）")
+    return out
+
+
+def rewrite_chapters(sub):
+    """對每個章節檔的每一行套用 sub(line)；有變動的先備份再寫回（沿用原檔換行）。回傳改了幾行、幾個檔案"""
+    lines_changed, files_changed = 0, 0
+    for f in sorted(CHAPTERS.glob("*.txt")):
+        raw = f.read_bytes()
+        text = raw.decode("utf-8")
+        nl = "\r\n" if "\r\n" in text else "\n"
+        parts = text.replace("\r\n", "\n").split("\n")
+        new = [sub(l) for l in parts]
+        n = sum(1 for a, b in zip(parts, new) if a != b)
+        if not n:
+            continue
+        BACKUPS.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(f, BACKUPS / f"{f.stem}_{time.strftime('%Y%m%d_%H%M%S')}.txt")
+        f.write_bytes(nl.join(new).encode("utf-8"))
+        lines_changed += n; files_changed += 1
+    return lines_changed, files_changed
+
+
+def edit_character(body):
+    """改角色的 id 和 / 或顯示名稱；改 id 時，所有章節裡的「id：台詞」「@show id」「@hide id」一起改"""
+    cid, new_id, name = body.get("id"), body.get("newId"), body.get("name")
+    f = ROOT / "chars.json"
+    data, raw = read_json_file(f)
+    if not isinstance(cid, str) or cid not in data:
+        return 400, "找不到這個角色"
+    new_id = cid if not isinstance(new_id, str) or not new_id.strip() else new_id.strip()
+    old_name = data[cid].get("name", "")
+    name = old_name if not isinstance(name, str) else name.strip()
+    if new_id != cid:
+        if not CHAR_ID_RE.match(new_id):
+            return 400, "角色 id 只能用英文字母、數字、底線，並以英文字母開頭（最多 30 字）"
+        if new_id in data:
+            return 400, "已經有這個角色 id 了"
+    if not name or len(name) > 12 or "：" in name or ":" in name:
+        return 400, "名稱不可空白、不可超過 12 字、不可含冒號"
+    if any(k != cid and v.get("name") == name for k, v in data.items()):
+        return 400, "已經有同名的角色了"
+    if new_id == cid and name == old_name:
+        return 200, "沒有變更"
+    esc_old = re.escape(cid)
+    pats = []
+    if new_id != cid:
+        pats.append((re.compile(r"^(\s*)" + esc_old + r"([：:])"), lambda m: m.group(1) + new_id + m.group(2)))
+        pats.append((re.compile(r"^(\s*@(?:show|hide)\s+)" + esc_old + r"(?=\s|$)"), lambda m: m.group(1) + new_id))
+    if name != old_name and old_name:
+        pats.append((re.compile(r"^(\s*)" + re.escape(old_name) + r"([：:])"), lambda m: m.group(1) + name + m.group(2)))
+
+    def sub(line):
+        for rx, fn in pats:
+            if rx.match(line):
+                return rx.sub(fn, line, count=1)
+        return line
+    n_lines, n_files = rewrite_chapters(sub) if pats else (0, 0)
+    out = {}
+    for k, v in data.items():                       # 重建字典，保持原本的角色順序
+        out[new_id if k == cid else k] = v
+    out[new_id]["name"] = name
+    write_json_file(f, out, raw)
+    return 200, f"{n_lines} 行 / {n_files} 個章節"
+
+
+def delete_character(body):
+    """刪除角色：只從 chars.json 拿掉（立繪圖檔留在 assets/chars，會回到「尚未登記」）；章節裡的引用不會動"""
+    cid = body.get("id")
+    f = ROOT / "chars.json"
+    data, raw = read_json_file(f)
+    if not isinstance(cid, str) or cid not in data:
+        return 400, "找不到這個角色"
+    del data[cid]
+    write_json_file(f, data, raw)
+    return 200, "ok"
+
+
 def read_json_file(f):
     raw = f.read_bytes()
     return json.loads(raw.decode("utf-8")), raw
@@ -269,6 +425,22 @@ def add_character(body):
     if any(v.get("name") == name for v in data.values()):
         return 400, "已經有同名的角色了"
     data[cid] = {"name": name, "color": color.lower(), "sprites": {}}
+    write_json_file(f, data, raw)
+    return 200, "ok"
+
+
+def set_character_color(body):
+    """改角色的名字顏色（只動 chars.json 裡該角色的 color）"""
+    cid, color = body.get("id"), body.get("color")
+    if not isinstance(cid, str) or not isinstance(color, str):
+        return 400, "參數錯誤"
+    if not COLOR_RE.match(color):
+        return 400, "顏色格式要像 #ffd6a5"
+    f = ROOT / "chars.json"
+    data, raw = read_json_file(f)
+    if cid not in data:
+        return 400, "找不到這個角色"
+    data[cid]["color"] = color.lower()
     write_json_file(f, data, raw)
     return 200, "ok"
 
@@ -318,6 +490,50 @@ def save_chapters(body):
     return 200, "ok"
 
 
+TRASH = ROOT / "tools" / "editor_trash"
+
+
+def asset_path(d, name):
+    """dir + 檔名 → assets 底下的實際檔案；不合法或不存在回傳 None（防止跳出 assets）"""
+    if d not in ASSET_DIRS or not isinstance(name, str) or not name:
+        return None
+    base = (ROOT / "assets" / d).resolve()
+    p = (base / name).resolve()
+    if base not in p.parents or not p.is_file() or p.suffix.lower() not in ASSET_EXT:
+        return None
+    return p
+
+
+def asset_refs(d, name):
+    """找出哪些章節 / 設定檔用到這個檔案（用檔名比對）"""
+    files = sorted(CHAPTERS.glob("*.txt")) + [ROOT / "chars.json", ROOT / "gallery.json"]
+    base = name.split("/")[-1]
+    hits = []
+    for f in files:
+        if f.is_file() and base in f.read_text(encoding="utf-8", errors="ignore"):
+            hits.append(f.relative_to(ROOT).as_posix())
+    return hits
+
+
+def delete_asset(body):
+    """刪除素材：不是真的刪掉，是搬到 tools/editor_trash/（可手動搬回去）。cg 的縮圖一起搬"""
+    d, name = body.get("dir"), body.get("name")
+    p = asset_path(d, name)
+    if not p:
+        return 400, "找不到這個檔案"
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    moved = [p]
+    if d == "cg":
+        th = ROOT / "assets" / "cg" / "thumbs" / (Path(name).stem + ".webp")
+        if th.is_file() and th != p:
+            moved.append(th)
+    for src in moved:
+        dst = TRASH / stamp / src.relative_to(ROOT / "assets")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(dst))
+    return 200, "ok"
+
+
 def list_assets():
     out = {}
     for d in ASSET_DIRS:
@@ -326,7 +542,10 @@ def list_assets():
         if base.exists():
             for p in sorted(base.rglob("*")):
                 if p.is_file() and p.suffix.lower() in ASSET_EXT:
-                    items.append({"name": p.relative_to(base).as_posix(), "size": p.stat().st_size})
+                    st = p.stat()
+                    # 加入時間：Windows 上是檔案建立（放進資料夾）的時間；沒有的系統退回修改時間
+                    born = getattr(st, "st_birthtime", None) or (st.st_ctime if os.name == "nt" else st.st_mtime)
+                    items.append({"name": p.relative_to(base).as_posix(), "size": st.st_size, "mtime": born})
         out[d] = items
     return out
 

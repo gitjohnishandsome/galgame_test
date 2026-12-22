@@ -13,11 +13,22 @@
   <button id="btn-save" title="Ctrl+S">儲存</button>
   <button id="btn-undo" title="Ctrl+Z">復原</button>
   <span class="sep"></span>
-  <button id="btn-newch" title="新增一個章節檔">＋新增章節</button>
-  <button id="btn-chs" title="調整章節順序與標題">章節管理</button>
+  <span class="dd">
+    <button class="dd-btn" title="新增章節、調整章節順序與標題">章節 ▾</button>
+    <div class="dd-menu" hidden>
+      <button id="btn-newch" title="新增一個章節檔">＋新增章節</button>
+      <button id="btn-chs" title="調整章節順序與標題">章節管理</button>
+    </div>
+  </span>
   <span class="sep"></span>
   <button id="btn-play" title="從選取的這一句開始，用真正的遊戲試玩（含選項、轉場、音樂）">▶ 從這一句試玩</button>
   <button id="btn-outline" title="整章的段落與分支一覽">結構總覽</button>
+  <button id="btn-gsearch" title="在所有章節裡搜尋與取代（Ctrl+Shift+F）">🔍 全章搜尋</button>
+  <span class="sep"></span>
+  <button id="btn-lock"></button>
+  <button id="btn-towriter" title="開啟寫作工具來改這一章的文字。開啟前會先確認這章有沒有存檔；在寫作工具按 Ctrl+S 會直接同步回這裡">✎ 開啟寫作工具</button>
+  <button id="btn-allwriter" title="把所有章節一次放進寫作工具成草稿，之後在那邊改完按 Ctrl+S 就會逐章同步回來">全部章節 → 寫作工具</button>
+  <button id="btn-fromwriter" hidden>⬇ 從寫作工具取回</button>
   <span id="status"></span>
   <span class="grow"></span>
   <span class="hint">點左邊的一行 → 中間預覽那一句的畫面 → 點右邊的素材套用到這一句</span>
@@ -25,13 +36,12 @@
 
 <main>
   <section id="col-script">
-    <div class="col-title">劇情（點選一行，雙擊編輯文字）</div>
+    <div class="col-title">劇情（點選一行，雙擊編輯文字，按右鍵有更多功能）</div>
     <div id="toolbar">
       <button id="btn-edit" title="編輯選取的那一行（Enter 或 F2）">編輯</button>
       <button id="btn-add" title="在選取的那一行後面新增一句台詞">＋台詞</button>
       <button id="btn-del" title="刪除選取的那一行">刪除</button>
-      <button id="btn-up" title="這一行往上移">↑</button>
-      <button id="btn-down" title="這一行往下移">↓</button>
+      <button id="btn-import" title="貼上小說原稿，自動轉成劇情行（辨認對白、拆行、對應角色）">匯入原稿</button>
       <select id="add-cmd" title="插入選項、標籤、跳轉、旗標等流程指令">
         <option value="">＋流程…</option>
         <option value="choice">選項區塊（@choice）</option>
@@ -63,7 +73,10 @@
   </section>
 
   <section id="col-assets">
+    <div id="assethead">
     <div id="tabs"></div>
+    <div id="sortbar"><label>素材排序 <select id="sort-sel"><option value="new">最新加入在前</option><option value="old">最舊加入在前</option><option value="name">檔名</option></select></label></div>
+    </div>
     <div id="assets"></div>
   </section>
 </main>
@@ -107,5 +120,45 @@
 </div>
 
 <script src="editor.js"></script>
+<script>
+// 頂端下拉選單：用 fixed 定位，避免被 header 的 overflow 裁掉
+(() => {
+  const close = () => document.querySelectorAll('.dd-menu').forEach(m => m.hidden = true);
+  document.querySelectorAll('.dd').forEach(dd => {
+    const b = dd.querySelector('.dd-btn'), m = dd.querySelector('.dd-menu');
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      const open = m.hidden; close();
+      if (open) { const r = b.getBoundingClientRect(); m.style.left = r.left + 'px'; m.style.top = (r.bottom + 4) + 'px'; m.hidden = false; }
+    });
+    m.addEventListener('click', () => close());
+  });
+  document.addEventListener('click', close);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  addEventListener('resize', close);
+})();
+</script>
+<script>
+// 拖曳左邊緣調整素材欄寬度（雙擊還原預設；寬度會記住）
+(() => {
+  const main = document.querySelector('main'), col = document.getElementById('col-assets'), KEY = 'editor_assets_w';
+  const h = document.createElement('div'); h.id = 'assets-resizer'; h.title = '拖曳調整素材欄寬度（雙擊還原）'; col.appendChild(h);
+  const clamp = w => Math.max(260, Math.min(w, main.clientWidth - 260 - 420));
+  const apply = w => main.style.setProperty('--assets-w', clamp(w) + 'px');
+  try { const w = +localStorage.getItem(KEY); if (w) apply(w); } catch (e) {}
+  h.addEventListener('pointerdown', e => {
+    e.preventDefault(); h.setPointerCapture(e.pointerId); h.classList.add('drag'); document.body.classList.add('resizing');
+    const move = ev => apply(main.getBoundingClientRect().right - ev.clientX);
+    const up = () => {
+      h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
+      h.classList.remove('drag'); document.body.classList.remove('resizing');
+      try { localStorage.setItem(KEY, String(col.getBoundingClientRect().width)); } catch (e) {}
+    };
+    h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+  });
+  h.addEventListener('dblclick', () => { main.style.removeProperty('--assets-w'); try { localStorage.removeItem(KEY); } catch (e) {} });
+  addEventListener('resize', () => { const w = parseFloat(main.style.getPropertyValue('--assets-w')); if (w) apply(w); });
+})();
+</script>
 </body>
 </html>

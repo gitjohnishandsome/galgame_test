@@ -14,7 +14,7 @@
   4. 自動把 chapters/*.txt、chars.json、chapters/index.json 裡的舊檔名改成新檔名。
   5. 檢查音樂、音效、語音有沒有過大，並統計每一章要下載的素材總量。
 
-不會動：assets/chars（立繪）、SVG、已經是 WebP 的圖、音訊檔本身。
+不會動：assets/chars（立繪）、SVG、已經是 WebP 的圖、音訊檔本身、生圖tag/example（試驗品資料夾）。
 """
 import argparse
 import re
@@ -87,6 +87,10 @@ def collect_images():
         if not base.exists():
             continue
         for p in sorted(base.rglob("*")):
+            if "生圖tag" in p.parts or "example" in p.relative_to(base).parts:
+                continue                                # 生圖tag/example 只是裝試驗品的資料夾，一律不轉檔
+            if d == "cg" and p.stem == "locker":
+                continue                                # 鑑賞模式的鎖頭圖：必須維持有透明背景的 PNG，引擎直接讀 locker.png，不能轉檔
             if p.is_file() and p.suffix.lower() in IMG_EXT:
                 out.append((d, p))
     return out
@@ -208,7 +212,7 @@ def chapter_report():
             cmd, args = m.group(1), m.group(2).split()
             if cmd in dirs and args and args[0] != "off":
                 # 檔名可以含空白：把尾巴的選項（loop、秒數、cut、left…）拿掉，剩下的就是檔名
-                opt = {"bg": r"^(fade|cut|black)$", "pic": r"^(left|center|right|above)$", "bgm": r"^\d+(\.\d+)?$", "se": r"^(loop|\d+(\.\d+)?)$"}.get(cmd, r"^$")
+                opt = {"bg": r"^(fade|cut|black)$", "cg": r"^(up|down|left|right|\d+(\.\d+)?)$", "pic": r"^(left|center|right|above|push)$", "bgm": r"^\d+(\.\d+)?$", "se": r"^(loop|\d+(\.\d+)?)$"}.get(cmd, r"^$")
                 end = len(args)
                 while end > 1 and re.match(opt, args[end - 1]):
                     end -= 1
@@ -229,6 +233,44 @@ def chapter_report():
         print(f"  {f.name}: {len(files)} 個檔案，{mb(total)}{flag}")
         for name in missing:
             print(f"      ✗ 找不到檔案：{name}")
+
+
+THUMB_W = 360
+THUMB_Q = 78
+
+
+def make_thumbs(dry):
+    """為 assets/cg 裡的每張圖做鑑賞模式用的縮圖：assets/cg/thumbs/<檔名>.webp，寬 360px（已經有而且比較新的會略過）"""
+    base = ASSETS / "cg"
+    if not base.exists():
+        return
+    out_dir = base / "thumbs"
+    made, skipped = 0, 0
+    print("\n── CG 縮圖（鑑賞模式用）──")
+    for p in sorted(base.iterdir()):
+        if not p.is_file() or p.suffix.lower() not in (IMG_EXT | {".webp"}) or p.stem == "locker":
+            continue                                    # 鎖頭圖（locker）直接用原圖，不做縮圖
+        dst = out_dir / (p.stem + ".webp")
+        if dst.exists() and dst.stat().st_mtime >= p.stat().st_mtime:
+            skipped += 1
+            continue
+        if dry:
+            print(f"  · 會產生 thumbs/{dst.name}")
+            made += 1
+            continue
+        try:
+            out_dir.mkdir(exist_ok=True)
+            with Image.open(p) as im:
+                im.load()
+                im = im.convert("RGBA" if "A" in im.getbands() else "RGB")
+                w, h = im.size
+                if w > THUMB_W:
+                    im = im.resize((THUMB_W, max(1, round(h * THUMB_W / w))), Image.LANCZOS)
+                im.save(dst, "WEBP", quality=THUMB_Q, method=6)
+            made += 1
+        except Exception as e:
+            print(f"  ✗ {p.name}：失敗（{e}）")
+    print(f"  新產生 {made} 張，已是最新 {skipped} 張。")
 
 
 def main():
@@ -284,6 +326,7 @@ def main():
         print(f"\n圖片合計：{mb(before)} → {mb(after)}，省下 {mb(before - after)}（{(1 - after / before) * 100:.0f}%）")
         print("原圖已搬到 raw/，確認畫面沒問題後可自行刪除。")
 
+    make_thumbs(args.dry_run)
     audio_report()
     chapter_report()
 

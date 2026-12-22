@@ -5,18 +5,23 @@
   "titleLogo": "7O7W3.webp",
   "titleSubLogo": "IGSTD.webp",
   "titleBgm": "House_of_Nightmare.mp3",
+  "uiHoverSe": "422836__gamedevc__g_ui_button_hover_1.wav",
   "chapters": [
     {
-      "id": "ch0",
+      "id": "ch1",
       "title": "第一章　夜跑"
     },
     {
-      "id": "ch1",
+      "id": "ch2",
       "title": "第二章　診療椅"
     },
     {
-      "id": "ch2",
-      "title": "第三章　未乾"
+      "id": "ch3",
+      "title": "第三章　已乾"
+    },
+    {
+      "id": "ch4",
+      "title": "失蹤"
     }
   ]
 }

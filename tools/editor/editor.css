@@ -12,7 +12,7 @@ button:disabled{opacity:.4;cursor:default}
 #status{font-size:12px;color:var(--muted)}
 #status.ok{color:var(--ok)}
 #status.err{color:#ff7b7b}
-main{display:grid;grid-template-columns:minmax(260px,24%) minmax(420px,1fr) minmax(300px,30%);height:calc(100% - 48px)}
+main{display:grid;grid-template-columns:minmax(260px,24%) minmax(420px,1fr) var(--assets-w,minmax(300px,30%));height:calc(100% - 48px)}
 section{min-width:0;min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
 section:last-child{border-right:none}
 .col-title{padding:8px 12px;font-weight:700;border-bottom:1px solid var(--line);background:var(--panel)}
@@ -21,7 +21,7 @@ section:last-child{border-right:none}
 #lines{flex:1;overflow:auto;padding:6px 0;font-size:13px}
 .ln{display:flex;gap:8px;align-items:flex-start;padding:2px 10px 2px 8px;cursor:pointer;border-left:3px solid transparent}
 .ln:hover{background:#1c2335}
-.ln .no{flex:none;width:28px;text-align:right;color:#5a6580;font-variant-numeric:tabular-nums;font-size:11px;padding-top:2px}
+.ln .no{flex:none;width:30px;text-align:right;color:#b4c0dc;font-variant-numeric:tabular-nums;font-size:12px;font-weight:600;padding-top:2px}
 .ln .body{flex:1;min-width:0;word-break:break-all}
 .ln.sel{background:#243253;border-left-color:var(--accent)}
 .ln.disp{border-left-color:var(--ok)}
@@ -37,8 +37,8 @@ section:last-child{border-right:none}
 .del{flex:none;padding:0 6px;border-radius:4px;background:none;border:none;color:#ff8a8a}
 
 /* 預覽 */
-#col-preview{overflow:auto}
-#pv-wrap{position:relative;width:100%;background:#000;border-bottom:1px solid var(--line);overflow:hidden}
+#col-preview{overflow:auto;scrollbar-gutter:stable}
+#pv-wrap{position:relative;width:100%;aspect-ratio:1216/832;flex:none;background:#000;border-bottom:1px solid var(--line);overflow:hidden}
 #pv{position:absolute;left:0;top:0;width:1216px;height:832px;border:0;transform-origin:0 0;pointer-events:none}
 #state{padding:10px 14px;display:flex;flex-direction:column;gap:10px}
 .state-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -49,9 +49,13 @@ section:last-child{border-right:none}
 .chip.empty{opacity:.45;padding-right:10px}
 
 /* 素材 */
-#tabs{display:flex;gap:4px;padding:8px 8px 0;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+#assethead{display:flex;align-items:center;gap:12px;padding:8px 10px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+#tabs{display:flex}
+#tab-sel{font-weight:700;color:var(--accent);min-width:120px}
 #tabs button{border-radius:6px 6px 0 0;border-bottom:none;background:#1a2133}
 #tabs button.on{background:var(--bg);color:var(--accent);border-color:var(--accent)}
+#sortbar{font-size:13px;color:var(--muted)}
+#sortbar select{background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:4px;padding:1px 6px}
 #assets{flex:1;overflow:auto;padding:10px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;display:flex;flex-direction:column}
@@ -62,9 +66,9 @@ section:last-child{border-right:none}
 .card .acts{display:flex;gap:4px;padding:0 6px 6px}
 .card .acts button{flex:1;padding:2px 4px;font-size:12px}
 .group-title{margin:12px 0 6px;font-weight:700;color:var(--accent)}
-.row{display:flex;align-items:center;gap:8px;padding:5px 8px;background:var(--panel);border:1px solid var(--line);border-radius:6px;margin-bottom:6px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:5px 8px;background:var(--panel);border:1px solid var(--line);border-radius:6px;margin-bottom:6px}
 .row.cur{border-color:var(--ok)}
-.row .nm{flex:1;min-width:0;word-break:break-all;font-size:12px}
+.row .nm{flex:1 1 150px;min-width:0;word-break:break-all;font-size:12px}
 .row button{padding:2px 8px;font-size:12px}
 .empty{color:var(--muted);padding:20px 4px}
 
@@ -144,3 +148,70 @@ header .sep{width:1px;height:22px;background:var(--line)}
 header{overflow-x:auto;overflow-y:hidden}
 header button,header label,header strong,header select{white-space:nowrap}
 @media (max-width:1500px){header .hint{display:none}}
+
+/* 匯入原稿 */
+#edit-modal .map-box{display:flex;flex-direction:column;gap:2px}
+#edit-modal .map-box .form-row{margin:2px 0}
+#edit-modal .prevta{font:14px/1.6 Consolas,"Noto Sans TC","Microsoft JhengHei",monospace;color:#cfe0ff;border-color:var(--line)}
+
+/* 素材縮圖點開後的大圖 */
+#edit-modal .img-view{max-width:100%;max-height:70vh;object-fit:contain;align-self:center;background:repeating-conic-gradient(#1b2233 0 25%,#0e1320 0 50%) 0 0/20px 20px;border:1px solid var(--line);border-radius:6px;cursor:zoom-out}
+
+/* 台詞輸入框上方的引號按鈕列 */
+.quote-bar{display:flex;gap:4px;flex-wrap:wrap}
+.quote-bar button{padding:2px 10px;font-size:14px;min-width:34px}
+
+/* 角色名字顏色挑選 */
+.color-pick{display:inline-flex;align-items:center;gap:6px;font-weight:400}
+.color-pick input[type=color]{width:34px;height:24px;padding:0;border:1px solid var(--line);border-radius:4px;background:none;cursor:pointer}
+.color-pick code{font-size:12px;color:var(--muted)}
+.color-pick .color-sample{font-weight:900;-webkit-text-stroke:3px #243a66;paint-order:stroke fill}
+.form-row[hidden]{display:none}
+
+/* 改名字顏色時的確認預覽 */
+#edit-modal .color-pend{display:flex;flex-direction:column;gap:6px;width:100%}
+#edit-modal .color-pend[hidden]{display:none}
+#edit-modal .img-pv-wrap{position:relative;width:100%;background:#000;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+#edit-modal .img-pv{position:absolute;left:0;top:0;width:1216px;height:832px;border:0;transform-origin:0 0;pointer-events:none}
+
+/* 長按拖曳互換 */
+#lines.dragging{cursor:grabbing;user-select:none}
+#lines .ln.drag-src{opacity:.45;outline:1px dashed var(--muted)}
+#lines .ln.ins-before{box-shadow:0 -3px 0 #7aa7ff}
+#lines .ln.ins-after{box-shadow:0 3px 0 #7aa7ff}
+
+#ctx-menu{position:fixed;z-index:60;min-width:160px;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 20px rgba(0,0,0,.5);display:flex;flex-direction:column}
+#ctx-menu[hidden]{display:none}
+#ctx-menu button{text-align:left;border:none;background:none;padding:6px 12px;border-radius:4px;color:inherit;font:inherit;cursor:pointer}
+#ctx-menu button:hover:not(:disabled){background:#243253}
+#ctx-menu button:disabled{opacity:.4;cursor:default}
+#ctx-menu .sep{height:1px;background:var(--line);margin:4px 2px}
+#ctx-menu .ctx-has-sub{position:relative;display:flex;flex-direction:column}
+#ctx-menu .ctx-sub{position:absolute;top:-4px;min-width:190px;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 20px rgba(0,0,0,.5);display:flex;flex-direction:column}
+#ctx-menu .ctx-sub[hidden]{display:none}
+#ctx-menu .ctx-has-sub>button{width:100%}
+
+/* 差異視窗 */
+.diff-box{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:6px;margin:6px 0;font-size:13px}
+.diff-box .dl{display:flex;gap:8px;padding:1px 8px;white-space:pre-wrap;word-break:break-all}
+.diff-box .dl .no{min-width:3em;text-align:right;color:var(--muted,#8a93a8)}
+.diff-box .dl.add{background:#1f4d33;color:#c9f5dc}
+.diff-box .dl.del{background:#5a2330;color:#ffd3da}
+.diff-box .dl.eq{color:var(--muted,#8a93a8)}
+.diff-box .dl.gap{justify-content:center;color:var(--muted,#8a93a8)}
+.group-title button{margin-left:6px;padding:1px 8px;font-size:12px;font-weight:400}
+#edit-modal mark{background:#ffd96655;color:inherit}
+
+/* 頂端下拉選單 */
+.dd{display:inline-block}
+.dd-menu{position:fixed;z-index:1000;display:flex;flex-direction:column;gap:4px;min-width:150px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #000a}
+.dd-menu[hidden]{display:none}
+.dd-menu button{text-align:left;white-space:nowrap}
+
+/* 拖曳調整素材欄寬度 */
+#col-assets{position:relative}
+#assets-resizer{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:col-resize;z-index:20;touch-action:none}
+#assets-resizer::after{content:"";position:absolute;left:3px;top:0;bottom:0;width:2px;background:transparent;transition:background .15s}
+#assets-resizer:hover::after,#assets-resizer.drag::after{background:var(--accent)}
+body.resizing,body.resizing *{cursor:col-resize!important;user-select:none!important}
+body.resizing iframe{pointer-events:none}
