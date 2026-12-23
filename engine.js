@@ -13,6 +13,8 @@ const LS = {
 const clone = o => JSON.parse(JSON.stringify(o));
 const DIR = { bg: 'assets/bg/', cg: 'assets/cg/', chars: 'assets/chars/', bgm: 'assets/bgm/', se: 'assets/se/', voice: 'assets/voice/', items: 'assets/items/' };
 const SLOTS = 6;
+// 在自己電腦上開遊戲時，常常直接覆蓋圖檔：載入素材一律向伺服器確認有沒有更新，避免一直看到瀏覽器快取的舊圖
+const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 // 場景編輯器（tools/editor）會把遊戲嵌成預覽畫面並傳入要顯示的狀態，這個模式不播放任何聲音
 const EDITOR = new URLSearchParams(location.search).has('editor');
 const POS = ['left', 'center', 'right'];
@@ -29,7 +31,12 @@ let skipMode = false, holding = false, suppressClick = false;
 let bannerCb = null;
 let read = LS.get('read', {});
 let muted = LS.get('mute', false);
-const vol = Object.assign({ master: 0.8, bgm: 0.75, voice: 1 }, LS.get('vol', {}));
+const vol = Object.assign({ master: 0.8, bgm: 0.75, voice: 1, se: 1 }, LS.get('vol', {}));
+// 閱讀速度（滑桿的格數）。預設格數的手感和原本一樣：每個字 30 毫秒
+const TEXT_MS = [80, 60, 45, 30, 20, 12, 0];                 // 0 = 瞬間顯示
+const AUTO_RATE = [2, 1.6, 1.25, 1, 0.8, 0.6, 0.45];         // 自動播放停留時間的倍率
+const prefs = Object.assign({ text: 3, auto: 3 }, LS.get('prefs', {}));
+let autoMode = false, autoKey = '', autoAt = 0;
 
 // @cg 檔名 up|down|left|right [秒數]：CG 放大一點點（多出可以移動的邊），再慢慢上下 / 左右移動（鏡頭運鏡）。
 // up = 鏡頭從下往上、down = 從上往下、right = 從左往右、left = 從右往左；秒數預設 8
@@ -136,7 +143,7 @@ function loadAsset(url) {
   j = { loaded: 0, total: 0, done: false };
   j.promise = (async () => {
     try {
-      const r = await fetch(url);
+      const r = await fetch(url, LOCAL ? { cache: 'no-cache' } : undefined);
       if (!r.ok) throw new Error(r.status);
       j.total = Number(r.headers.get('content-length')) || 0;
       if (r.body && r.body.getReader) {
@@ -373,7 +380,7 @@ let fadeT = null;
 let actx = null, bgmGain = null, voiceGain = null, seGain = null;
 const targetVol = () => (muted ? 0 : vol.master * vol.bgm);
 const voiceVol = () => (muted ? 0 : vol.master * vol.voice);
-const seVol = () => (muted ? 0 : vol.master * 0.9);
+const seVol = () => (muted ? 0 : vol.master * vol.se * 0.9);
 
 function initAudio() {
   if (actx) return;
@@ -404,6 +411,7 @@ function setBgmLevel(v) { bgmEl._lvl = v; if (bgmGain) bgmGain.gain.value = v; e
 function applyVolumes() {
   setBgmLevel(targetVol());
   if (typeof applyLoopVolumes === 'function') applyLoopVolumes();
+  if (seGain) seGain.gain.value = seVol();
   if (voiceGain) voiceGain.gain.value = voiceVol(); else voiceEl.volume = voiceVol();
 }
 function playVoice(n) {
@@ -471,7 +479,7 @@ function playHover() {
   if (!actx || actx.state !== 'running') return;
   hoverLast = now;
   const src = actx.createBufferSource(), g = actx.createGain();
-  src.buffer = hoverBuf; g.gain.value = vol.master * 0.45;
+  src.buffer = hoverBuf; g.gain.value = vol.master * vol.se * 0.45;
   src.connect(g); g.connect(actx.destination);
   src.start();
 }
@@ -718,7 +726,8 @@ function showSay(op) {
   snapshot();
   if (typing) clearInterval(typing.timer);
   el.mark.style.display = 'none';
-  if (holding || (skipMode && wasRead)) {
+  const ms = TEXT_MS[prefs.text];
+  if (holding || (skipMode && wasRead) || ms === 0) {
     el.text.textContent = op.text; typing = null; el.mark.style.display = 'block'; return;
   }
   let i = 0;
@@ -726,7 +735,7 @@ function showSay(op) {
   typing = { full: op.text, timer: setInterval(() => {
     el.text.textContent = op.text.slice(0, ++i);
     if (i >= op.text.length) finishTyping();
-  }, 30) };
+  }, ms) };
 }
 function finishTyping() {
   if (!typing) return;
@@ -737,7 +746,7 @@ function finishTyping() {
 function showChoice(op) {
   waiting = 'choice';
   snapshot();
-  skipMode = false; syncSkipBtn();
+  skipMode = false; syncSkipBtn(); setAuto(false);
   el.choices.innerHTML = '';
   op.opts.forEach(o => {
     const b = document.createElement('button');
@@ -825,7 +834,7 @@ function showMarquee(text) {
 }
 
 function showBanner(big, small, cb, cls) {
-  waiting = 'banner'; bannerCb = cb; skipMode = false; syncSkipBtn();
+  waiting = 'banner'; bannerCb = cb; skipMode = false; syncSkipBtn(); setAuto(false);
   el.banner.className = cls || ''; el.banner.style.backgroundImage = ''; el.banner.style.opacity = '';
   el.banner.innerHTML = `<div>${big}</div><small>${small}</small>`;
   el.banner.style.display = 'flex';
@@ -839,7 +848,7 @@ el.banner.onclick = () => {
 // 隱藏對話框 / 選項，看完整的畫面（底下的眼睛鈕、滑鼠右鍵、H 鍵）；再按一次、點畫面或按空白鍵就恢復
 let uiHidden = false;
 function setUiHidden(v) { uiHidden = v; document.body.classList.toggle('hide-ui', v); $('#btn-hideui').classList.toggle('on', v); }
-const inGame = () => !EDITOR && S && el.title.classList.contains('hidden') && el.panel.classList.contains('hidden') && galEl.root.hidden && galEl.viewer.hidden;
+const inGame = () => !EDITOR && S && $('#ask').hidden && el.title.classList.contains('hidden') && el.panel.classList.contains('hidden') && galEl.root.hidden && galEl.viewer.hidden;
 function advance() {
   if (busy || !S) return;
   if (waiting === 'say') {
@@ -850,7 +859,7 @@ function advance() {
 
 // ---------- 輸入：點擊 / 長按快進 / 鍵盤 ----------
 const stage = $('#stage');
-const ignoreSel = 'button,#panel,#title-screen,#choices,#banner';
+const ignoreSel = 'button,#panel,#title-screen,#choices,#banner,#ask';
 let pressT = null;
 stage.addEventListener('pointerdown', e => {
   if (e.target.closest(ignoreSel)) return;
@@ -865,12 +874,25 @@ stage.addEventListener('contextmenu', e => { if (inGame()) { e.preventDefault();
 stage.addEventListener('click', e => {
   if (e.target.closest(ignoreSel) || suppressClick) return;
   if (uiHidden) { setUiHidden(false); return; }
+  if (autoMode) { setAuto(false); return; }                 // 自動播放中點畫面 = 停下來
   advance();
 });
 document.addEventListener('keydown', e => {
+  if (askOpen()) {                                          // 確認視窗開著：只認 Esc（取消）
+    if (e.key === 'Escape') closeAsk();
+    return;
+  }
   if (!el.panel.classList.contains('hidden') || !el.title.classList.contains('hidden')) return;
   if (e.key === 'h' || e.key === 'H') { if (inGame()) setUiHidden(!uiHidden); return; }
-  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (uiHidden) setUiHidden(false); else advance(); }
+  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (uiHidden) setUiHidden(false); else if (autoMode) setAuto(false); else advance(); }
+  // A 自動播放、Q 快速存檔、L 快速讀檔、F 全螢幕（按著 Ctrl / Alt 時留給瀏覽器）
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && inGame()) {
+    const k = e.key.toLowerCase();
+    if (k === 'a') setAuto(!autoMode);
+    else if (k === 'q') quickSave();
+    else if (k === 'l') quickLoad();
+    else if (k === 'f') toggleFullscreen();
+  }
   if (e.key === 'Control') holding = true;
 });
 document.addEventListener('keyup', e => { if (e.key === 'Control') holding = false; });
@@ -879,6 +901,7 @@ document.addEventListener('keyup', e => { if (e.key === 'Control') holding = fal
 setInterval(() => {
   if (waiting !== 'say' || busy) return;
   if (holding) { advance(); return; }
+  if (autoMode) autoStep();
   if (skipMode) {
     if (typing) { finishTyping(); return; }
     const nextOp = cur.ops[S.idx];
@@ -887,6 +910,42 @@ setInterval(() => {
   }
 }, 60);
 function syncSkipBtn() { $('#btn-skip').classList.toggle('on', skipMode); }
+// 回標題前先確認有沒有存檔
+const askOpen = () => !$('#ask').hidden;
+function askTitle() {
+  if (PLAYTEST) { toTitle(); return; }
+  setAuto(false); skipMode = false; holding = false; syncSkipBtn();
+  $('#ask-save').hidden = !(lastBlock && (waiting === 'say' || waiting === 'choice'));   // 結束畫面等無法存檔時不顯示
+  $('#ask').hidden = false;
+}
+function closeAsk() { $('#ask').hidden = true; }
+function setAuto(on) {
+  autoMode = on; autoKey = '';
+  if (on) { skipMode = false; syncSkipBtn(); }
+  $('#btn-auto').classList.toggle('on', on);
+}
+// 字打完後依字數停一下再換行；有語音就等語音播完。開著面板、藏起選單時不計時
+function autoStep() {
+  if (typing || uiHidden || !inGame()) { autoKey = ''; return; }
+  const key = S.chapter + ':' + S.idx;
+  if (key !== autoKey) { autoKey = key; autoAt = performance.now(); return; }
+  if (!voiceEl.paused && !voiceEl.ended) { autoAt = performance.now() - 600; return; }
+  if (performance.now() - autoAt >= (1200 + el.text.textContent.length * 90) * AUTO_RATE[prefs.auto]) { autoKey = ''; advance(); }
+}
+function quickSave() {
+  if (!lastBlock || (waiting !== 'say' && waiting !== 'choice')) return;
+  saveTo('quick'); toast('已快速存檔');
+}
+function quickLoad() {
+  if (busy) return;
+  if (!LS.get('save_quick', null)) { toast('還沒有快速存檔'); return; }
+  if (confirm('讀取快速存檔？目前還沒存的進度會消失。')) loadSave('quick');
+}
+const canFullscreen = () => !!(document.fullscreenEnabled && document.documentElement.requestFullscreen);
+function toggleFullscreen() {
+  if (!canFullscreen()) return;
+  (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => toast('這個瀏覽器不允許全螢幕'));
+}
 
 // ---------- 存檔 ----------
 // ---------- 存檔相容：劇情改過之後，讀檔仍能回到同一句 ----------
@@ -997,7 +1056,7 @@ function startPlay() {
   el.title.classList.add('hidden');
   el.menubar.style.display = 'flex';
   el.box.style.display = 'none'; el.choices.style.display = 'none';
-  waiting = null; skipMode = false; syncSkipBtn();
+  waiting = null; skipMode = false; syncSkipBtn(); setAuto(false);
 }
 // 量出圖片「真正有內容」的範圍（忽略四周的透明留白與極淡的雜點），回傳原圖像素座標
 function contentBox(img) {
@@ -1064,7 +1123,7 @@ addEventListener('resize', () => requestAnimationFrame(alignTitle));
 
 function toTitle() {
   if (PLAYTEST) { try { parent.postMessage({ type: 'done' }, location.origin); } catch (e) {} return; }
-  waiting = null; skipMode = false; syncSkipBtn(); closePanel(); setUiHidden(false);
+  waiting = null; skipMode = false; syncSkipBtn(); setAuto(false); closePanel(); setUiHidden(false);
   el.menubar.style.display = 'none'; el.box.style.display = 'none';
   el.choices.style.display = 'none'; el.banner.style.display = 'none';
   if (typing) clearInterval(typing.timer);
@@ -1088,20 +1147,27 @@ function openPanel(title, build) {
   setUiHidden(false);
   el.ptitle.textContent = title; el.pbody.innerHTML = ''; build(el.pbody);
   el.panel.classList.remove('hidden');
+  document.body.classList.add('panel-open');
 }
-function closePanel() { el.panel.classList.add('hidden'); }
+function closePanel() { el.panel.classList.add('hidden'); document.body.classList.remove('panel-open'); }
 function fmt(t) {
   const d = new Date(t);
   return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 function slotList(body, mode) {
   body.innerHTML = '';
-  const keys = mode === 'save' ? [] : ['auto'];
+  const keys = mode === 'save' ? [] : ['auto', 'quick'];
   for (let i = 1; i <= SLOTS; i++) keys.push(i);
   keys.forEach(k => {
     const d = LS.get('save_' + k, null);
     const b = document.createElement('button'); b.className = 'slot';
-    b.textContent = (k === 'auto' ? '自動存檔' : '存檔 ' + k) + '　' + (d ? `${d.label}　${fmt(d.time)}　${d.preview}…` : '（空）');
+    const name = k === 'auto' ? '自動存檔' : k === 'quick' ? '快速存檔' : '存檔 ' + k;
+    const thumb = document.createElement('span'); thumb.className = 'slot-thumb';
+    if (d) thumb.style.backgroundImage = slotThumb(d.V);
+    const info = document.createElement('span'); info.className = 'slot-info';
+    const head = document.createElement('span'); head.textContent = d ? `${name}　${d.label}　${fmt(d.time)}` : `${name}　（空）`;
+    const line = document.createElement('small'); line.textContent = d && d.preview ? d.preview + '…' : '';
+    info.append(head, line); b.append(thumb, info);
     b.onclick = () => {
       if (mode === 'save') { saveTo(k); slotList(body, mode); }
       else if (d) loadSave(k);
@@ -1109,8 +1175,15 @@ function slotList(body, mode) {
     body.appendChild(b);
   });
 }
+// 存檔縮圖：用存檔當時的畫面（直式插圖 > CG > 背景），不用另外截圖，舊存檔也有
+function slotThumb(V) {
+  if (!V) return '';
+  const name = (V.pic && V.pic.name) || V.cg;
+  if (name) return name.startsWith('thumbs/') ? `url("${DIR.cg + name}")` : `url("${thumbOf(name)}"), url("${DIR.cg + name}")`;
+  return V.bg ? `url("${DIR.bg + V.bg}")` : '';
+}
 // ---------- 存檔匯出 / 匯入 ----------
-const SAVE_KEY = /^(save_(auto|\d+)|read|cg|bgs|room|unlocked|endings|mute)$/;
+const SAVE_KEY = /^(save_(auto|quick|\d+)|read|cg|bgs|room|unlocked|endings|mute)$/;
 function exportSaves() {
   const data = {};
   for (let i = 0; i < localStorage.length; i++) {
@@ -1155,20 +1228,56 @@ $('#import-file').addEventListener('change', e => {
 function settingsPanel(body) {
   const g1 = document.createElement('div'); g1.className = 'set-group';
   g1.innerHTML = '<h3>音量設定</h3>';
-  [['master', '全部音量'], ['bgm', '背景音量'], ['voice', '語音音量']].forEach(([k, name]) => {
+  [['master', '全部音量'], ['bgm', '背景音量'], ['se', '音效音量'], ['voice', '語音音量']].forEach(([k, name]) => {
     const row = document.createElement('div'); row.className = 'set-row';
     const lb = document.createElement('label'); lb.textContent = name;
     const rg = document.createElement('input'); rg.type = 'range'; rg.min = 0; rg.max = 100; rg.value = Math.round(vol[k] * 100);
     const out = document.createElement('output'); out.textContent = rg.value + '%';
     rg.oninput = () => { vol[k] = rg.value / 100; out.textContent = rg.value + '%'; LS.set('vol', vol); applyVolumes(); };
+    if (k === 'se') rg.onchange = () => playHover();        // 放開滑桿時試聽一下
     row.append(lb, rg, out); g1.appendChild(row);
   });
   const note = document.createElement('p'); note.className = 'set-note';
-  note.textContent = '全部音量也會影響音效。';
+  note.textContent = '全部音量會同時影響背景、音效和語音。';
   g1.appendChild(note);
   const g2 = document.createElement('div'); g2.className = 'set-group';
   g2.innerHTML = '<h3>存檔管理</h3><div class="set-btns"><button data-act="export">匯出存檔</button><button data-act="import">匯入存檔</button><button data-act="clear">清除記錄</button></div><p class="set-note">存檔只存在這個瀏覽器裡，換裝置或清除瀏覽器資料前請先匯出。</p>';
-  body.append(g1, g2);
+  body.append(g1, readingGroup(), g2);
+}
+function readingGroup() {
+  const g = document.createElement('div'); g.className = 'set-group';
+  g.innerHTML = '<h3>閱讀設定</h3>';
+  const demo = document.createElement('p'); demo.className = 'set-demo';
+  const sample = '這是文字顯示速度的預覽，調整滑桿看看。';
+  let timer = null;
+  const play = () => {
+    clearInterval(timer);
+    const ms = TEXT_MS[prefs.text];
+    if (!ms) { demo.textContent = sample; return; }
+    let i = 0; demo.textContent = '';
+    timer = setInterval(() => { demo.textContent = sample.slice(0, ++i); if (i >= sample.length || !demo.isConnected) clearInterval(timer); }, ms);
+  };
+  // 文字速度、自動速度都用焦糖的狀態來稱呼（由慢到快）
+  const SPEED_NAMES = ['凝固', '濃稠', '緩流', '適中', '滑順', '飛濺', '瞬間'];
+  const label = v => SPEED_NAMES[v];
+  [['text', '文字速度'], ['auto', '自動速度']].forEach(([k, name]) => {
+    const row = document.createElement('div'); row.className = 'set-row';
+    const lb = document.createElement('label'); lb.textContent = name;
+    const rg = document.createElement('input'); rg.type = 'range'; rg.min = 0; rg.max = 6; rg.value = prefs[k];
+    const out = document.createElement('output'); out.textContent = label(rg.value);
+    rg.oninput = () => { prefs[k] = Number(rg.value); out.textContent = label(rg.value); LS.set('prefs', prefs); if (k === 'text') play(); };
+    row.append(lb, rg, out); g.appendChild(row);
+  });
+  const note = document.createElement('p'); note.className = 'set-note';
+  note.textContent = '快捷鍵：A 自動播放、Q 快速存檔、L 快速讀檔、F 全螢幕';
+  g.append(demo, note);
+  if (canFullscreen()) {
+    const btns = document.createElement('div'); btns.className = 'set-btns';
+    btns.innerHTML = '<button data-act="fullscreen">切換全螢幕</button>';
+    g.appendChild(btns);
+  }
+  setTimeout(play, 0);
+  return g;
 }
 
 function openHistory() {
@@ -1190,7 +1299,7 @@ document.addEventListener('wheel', e => {
     if (panelIsHistory() && e.deltaY > 0 && el.pbody.scrollTop + el.pbody.clientHeight >= el.pbody.scrollHeight - 2) closePanel();
     return;
   }
-  if (e.deltaY < 0 && el.title.classList.contains('hidden') && waiting !== 'banner' && !busy) openHistory();
+  if (e.deltaY < 0 && el.title.classList.contains('hidden') && waiting !== 'banner' && !busy && !askOpen()) openHistory();
 }, { passive: true });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !el.panel.classList.contains('hidden')) closePanel(); });
 
@@ -1305,6 +1414,8 @@ function renderGalEnd() {
 // 小房間（全螢幕）：選一張看過的背景，最多擺 4 個立繪。右邊是選單（◀ ▶ 切換、移動、放大縮小），也可以直接拖曳立繪、用滾輪縮放；
 // 按滑鼠右鍵（或「隱藏」）藏起選單，再按一次右鍵叫回來。設定記在玩家的瀏覽器裡（room）
 const ROOM_MAX = 4, ROOM_X = [20, 40, 60, 80];
+const ROOM_ZOOM = 1.6;                                      // 小房間立繪的大小範圍：原本大小（1）到 1.6 倍
+const ROOM_DOWN = 30;                                       // 最多往下移 30%（臉還看得到）；往上最多移到圖的下緣貼齊畫面底部
 const roomEl = $('#room');
 const unlockedBg = () => LS.get('bgs', {});
 function unlockBg(name) {
@@ -1320,7 +1431,7 @@ function openRoom() {
   const room = { bg: have.includes(saved.bg) ? saved.bg : null, spr: [] };
   for (let i = 0; i < ROOM_MAX; i++) {
     const s = Array.isArray(saved.spr) ? saved.spr[i] : null;
-    room.spr.push(s && chars[s.c] && chars[s.c].sprites[s.e] ? { c: s.c, e: s.e, x: Number(s.x) || ROOM_X[i], y: 0, s: Number(s.s) || 1 } : null);
+    room.spr.push(s && chars[s.c] && chars[s.c].sprites[s.e] ? { c: s.c, e: s.e, x: Number(s.x) || ROOM_X[i], y: Number(s.y) || 0, s: clamp(Number(s.s) || 1, 1, ROOM_ZOOM) } : null);
   }
   let cur = Math.max(0, room.spr.findIndex(Boolean));
   const save = () => LS.set('room', room);
@@ -1337,7 +1448,9 @@ function openRoom() {
   const place = i => {
     const s = room.spr[i], im = imgs[i];
     if (!s || !im) return;
-    im.style.left = s.x + '%'; im.style.bottom = s.y + '%'; im.style.height = (89 * s.s) + '%';
+    s.y = clamp(s.y, -ROOM_DOWN, 89 * (s.s - 1));              // 上下範圍跟著大小變：放得越大，能往上看的越多
+    im.style.left = s.x + '%'; im.style.height = (89 * s.s) + '%';
+    im.style.bottom = (s.y - 89 * (s.s - 1)) + '%';          // 放大時頭頂位置不變，往下超出畫面，臉不會被切掉
   };
   const draw = () => {
     bgEl.style.backgroundImage = room.bg ? `url(${DIR.bg + room.bg})` : '';
@@ -1355,6 +1468,7 @@ function openRoom() {
         let lx = e.clientX, ly = e.clientY;
         im.onpointermove = ev => {
           s.x = clamp(s.x + (ev.clientX - lx) / r.width * 100, -20, 120);
+          s.y -= (ev.clientY - ly) / r.height * 100;
           lx = ev.clientX; ly = ev.clientY; place(i);
         };
         im.onpointerup = im.onpointercancel = () => { im.onpointermove = im.onpointerup = im.onpointercancel = null; save(); };
@@ -1402,25 +1516,29 @@ function openRoom() {
     b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
     return b;
   };
-  const nudge = (dx, dy, k) => () => {
+  const nudge = (dx, dy, k) => () => {                     // dy 正值 = 往上，超出範圍由 place() 擋住
     const s = room.spr[cur]; if (!s) return;
-    if (k) s.s = clamp(s.s * k, 0.3, 3); else { s.x = clamp(s.x + dx, -20, 120); s.y = 0; }
+    if (k) s.s = clamp(s.s * k, 1, ROOM_ZOOM); else { s.x = clamp(s.x + dx, -20, 120); s.y += dy; }
     place(cur);
   };
   const pad = document.createElement('div'); pad.className = 'rm-pad';
-  pad.append(hold(btn('◀', null), nudge(-2, 0)), hold(btn('▶', null), nudge(2, 0)));
+  pad.append(hold(btn('◀', null), nudge(-2, 0)), hold(btn('▶', null), nudge(2, 0)),
+    hold(btn('▲', null), nudge(0, 2)), hold(btn('▼', null), nudge(0, -2)));
   const zoom = document.createElement('div'); zoom.className = 'rm-zoom';
   zoom.append(hold(btn('放大', null), nudge(0, 0, 1.04)), hold(btn('縮小', null), nudge(0, 0, 1 / 1.04)));
   menu.append(pad, zoom);
   menu.appendChild(btn('預設位置', () => { const s = room.spr[cur]; if (s) { Object.assign(s, { x: ROOM_X[cur], y: 0, s: 1 }); save(); sync(); } }, 'rm-wide'));
+  menu.appendChild(btn('清空角色', () => { room.spr.fill(null); cur = 0; save(); sync(); }, 'rm-wide'));   // 三個位置的立繪全部拿掉，背景保留
   menu.appendChild(btn('隱藏選單（右鍵）', () => roomEl.classList.add('menu-off'), 'rm-wide'));
   menu.appendChild(Object.assign(document.createElement('div'), { className: 'rm-gap' }));
   menu.appendChild(btn('返回', closeRoom, 'rm-wide'));
 
   roomEl.oncontextmenu = e => { e.preventDefault(); roomEl.classList.toggle('menu-off'); };
-  roomEl.onwheel = e => {                                       // 滾輪縮放選中的立繪
+  roomEl.onwheel = e => {                                       // 滾輪縮放：游標指著誰就縮放誰，沒指著就用目前選中的
+    const hit = imgs.indexOf(e.target);
+    if (hit >= 0 && hit !== cur) { cur = hit; sync(); }
     const s = room.spr[cur]; if (!s || e.target.closest('#room-menu')) return;
-    e.preventDefault(); s.s = clamp(s.s * (e.deltaY < 0 ? 1.06 : 1 / 1.06), 0.3, 3); place(cur); save();
+    e.preventDefault(); s.s = clamp(s.s * (e.deltaY < 0 ? 1.06 : 1 / 1.06), 1, ROOM_ZOOM); place(cur); save();
   };
   sync();
   roomEl.hidden = false;
@@ -1488,15 +1606,22 @@ document.addEventListener('click', e => {
     case 'load': openPanel('讀檔', body => slotList(body, 'load')); break;
     case 'history': openHistory(); break;
     case 'hideui': setUiHidden(!uiHidden); break;
-    case 'skip': skipMode = !skipMode; syncSkipBtn(); break;
+    case 'skip': if (!skipMode) setAuto(false); skipMode = !skipMode; syncSkipBtn(); break;
     case 'mute': setMute(!muted); break;
-    case 'title': toTitle(); break;
+    case 'auto': setAuto(!autoMode); break;
+    case 'qsave': quickSave(); break;
+    case 'qload': quickLoad(); break;
+    case 'fullscreen': toggleFullscreen(); break;
+    case 'title': askTitle(); break;
+    case 'ask-save': closeAsk(); quickSave(); toTitle(); break;
+    case 'ask-leave': closeAsk(); toTitle(); break;
+    case 'ask-cancel': closeAsk(); break;
     case 'gallery': openGallery('cg'); break;
     case 'chapters': openGallery('ch'); break;
     case 'endings': openGallery('end'); break;
     case 'clear':
       if (confirm('這會刪除所有存檔、已讀與章節解鎖記錄，無法復原。（結局列表會保留）')) {
-        ['read', 'unlocked', 'save_auto', ...Array.from({ length: SLOTS }, (_, i) => 'save_' + (i + 1))].forEach(LS.del);
+        ['read', 'unlocked', 'save_auto', 'save_quick', ...Array.from({ length: SLOTS }, (_, i) => 'save_' + (i + 1))].forEach(LS.del);
         read = {}; toTitle();
       }
       break;
@@ -1577,7 +1702,11 @@ if (EDITOR) addEventListener('message', e => {
   const sl = $('#game-sublogo');   // 舊版快取的 index.html 可能沒有這個元素，不要因此中斷
   if (cfg.titleSubLogo && sl) { sl.onload = fitTitleLogos; sl.src = DIR.bg + cfg.titleSubLogo; sl.hidden = false; }
   if (cfg.titleLogo) { const lg = $('#game-logo'); lg.onload = fitTitleLogos; lg.src = DIR.bg + cfg.titleLogo; lg.hidden = false; $('#game-title').hidden = true; }
+  // 立繪不一定會經過預先載入（例如小房間），本機開啟時先把登記的立繪全部確認一次
+  if (LOCAL) await Promise.all(Object.values(chars).flatMap(c => Object.values(c.sprites || {}))
+    .map(f => fetch(DIR.chars + f, { cache: 'no-cache' }).then(r => r.blob()).catch(() => {})));
   setMute(muted);
+  if (!canFullscreen()) $('#btn-full').hidden = true;      // iPhone Safari 等不支援網頁全螢幕
   S = { chapter: null, idx: 0, flags: {}, V: blankV(), history: [] };   // 標題畫面階段也要有可用狀態
   if (PLAYTEST) {   // 試玩：不走標題畫面，等編輯器傳來要播的章節
     document.body.classList.add('playtest');

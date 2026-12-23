@@ -34,9 +34,13 @@
     <button data-act="history" title="歷史紀錄" aria-label="歷史紀錄"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H9l-5 4V4z" fill="currentColor"/><path d="M8 8h8M8 12h5" stroke="#0b1026" stroke-width="1.6" stroke-linecap="round"/></svg></button>
     <button data-act="hideui" id="btn-hideui" title="隱藏對話框，看完整的畫面（滑鼠右鍵 / H 鍵；再按一次或點畫面就恢復）" aria-label="隱藏對話框"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></button>
     <button data-act="skip" id="btn-skip" title="跳過已讀" aria-label="跳過已讀"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l8 7-8 7V5zM13 5l8 7-8 7V5z" fill="currentColor"/></svg></button>
+    <button data-act="auto" id="btn-auto" title="自動播放（A）" aria-label="自動播放"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7V5z" fill="currentColor"/></svg></button>
+    <button data-act="qsave" class="txt" title="快速存檔（Q）">Q.Save</button>
+    <button data-act="qload" class="txt" title="快速讀檔（L）">Q.Load</button>
     <button data-act="save" title="存檔" aria-label="存檔"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v15H5V3z" fill="currentColor"/><path d="M8 3h7v5H8V3z" fill="#0b1026" opacity=".55"/><rect x="8" y="13" width="8" height="8" fill="#0b1026" opacity=".55"/></svg></button>
     <button data-act="load" title="讀檔" aria-label="讀檔"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3V6z" fill="currentColor"/><path d="M12 17v-6M9 14l3-3 3 3" stroke="#0b1026" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <button data-act="settings" title="設定" aria-label="設定"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="6.6" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M12 1.8v3M12 19.2v3M1.8 12h3M19.2 12h3M4.8 4.8l2.1 2.1M17.1 17.1l2.1 2.1M19.2 4.8l-2.1 2.1M6.9 17.1l-2.1 2.1" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
+    <button data-act="fullscreen" id="btn-full" title="全螢幕（F）" aria-label="全螢幕"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <button data-act="title" title="回標題畫面" aria-label="回標題畫面"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4v16h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 8l4 4-4 4M19 12H9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </div>
 
@@ -59,6 +63,18 @@
       <button data-act="settings">遊戲設定</button>
     </div>
     <input type="file" id="import-file" accept=".json,application/json" hidden>
+  </div>
+
+  <div id="ask" hidden>
+    <div class="ask-box">
+      <p>要回到標題畫面嗎？</p>
+      <small>還沒手動存檔的話，建議先存檔。（自動存檔會保留到目前這一句）</small>
+      <div class="ask-btns">
+        <button data-act="ask-save" id="ask-save">快速存檔並離開</button>
+        <button data-act="ask-leave">直接離開</button>
+        <button data-act="ask-cancel">取消</button>
+      </div>
+    </div>
   </div>
 
   <div id="toast"></div>

@@ -229,3 +229,20 @@ body.playtest [data-act=save],body.playtest [data-act=load],body.playtest [data-
 #cg-viewer-prev{left:18px;top:50%;transform:translateY(-50%)}
 #cg-viewer-next{right:18px;top:50%;transform:translateY(-50%)}
 #cg-viewer-close{right:18px;top:16px;font-size:24px!important}
+/* 快存 / 快讀、面板開著時的音樂鈕、存檔縮圖、速度預覽 */
+#menubar button.txt{font-size:15px;font-weight:700;width:auto;border-radius:6px;padding:0 6px;white-space:nowrap}
+#menubar button[hidden]{display:none}
+body.panel-open #btn-mute{display:none}
+.slot{display:flex;align-items:center;gap:18px;padding:8px 14px}
+.slot-thumb{flex:none;width:132px;height:90px;border-radius:4px;background:#000 center/cover no-repeat}
+.slot-info{display:flex;flex-direction:column;gap:4px;min-width:0}
+.slot-info small{font-size:19px;opacity:.65}
+.set-demo{font-size:22px;min-height:36px;margin-top:6px}
+/* 回標題前的確認視窗 */
+#ask{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.65)}
+#ask[hidden],#ask button[hidden]{display:none}
+.ask-box{background:#141a33;border:1px solid rgba(160,190,255,.35);border-radius:10px;padding:30px 40px;text-align:center}
+.ask-box p{font-size:30px;font-weight:700;margin:0 0 10px}
+.ask-box small{display:block;font-size:19px;opacity:.7;margin-bottom:24px}
+.ask-btns{display:flex;gap:14px;justify-content:center}
+.ask-btns button{font-size:22px;padding:10px 22px}
