@@ -2256,6 +2256,28 @@ addEventListener('keydown', e => {
     if (i >= 0 && i < lines.length) { sel = i; renderAll(); }
   }
 });
+// ---------- 整行複製 / 貼上（Ctrl+C、Ctrl+V）----------
+// 用瀏覽器的 copy / paste 事件，內容走系統剪貼簿，所以能跨章節貼上；在輸入框裡、有反白文字或開著視窗時維持瀏覽器原本的行為
+const lineKeysBlocked = e => ['SELECT', 'INPUT', 'TEXTAREA'].includes((e.target || {}).tagName) || e.target.isContentEditable || editIdx != null ||
+  ['#modal', '#edit-modal', '#play-modal', '#outline-modal'].some(q => !$(q).hidden);
+addEventListener('copy', e => {
+  if (lineKeysBlocked(e) || !lines.length || String(getSelection())) return;
+  e.preventDefault();
+  e.clipboardData.setData('text/plain', lines[sel]);
+  status(`已複製第 ${sel + 1} 行`, 'ok');
+});
+addEventListener('paste', e => {
+  if (lineKeysBlocked(e) || !chapterId) return;
+  const text = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  if (!text.trim()) return;
+  e.preventDefault();
+  const add = text.split('\n');
+  // 文字鎖定時只能貼指令行；含台詞或旁白就擋下（以 # 開頭的是註解，也算文字）
+  if (add.some(l => l.trim() && !/^[@*-]/.test(l.trim())) && !textGuard('say')) return;
+  const at = lines.length ? sel + 1 : 0;
+  mutate(() => { lines.splice(at, 0, ...add); sel = at + add.length - 1; });
+  status(`已貼到第 ${at + 1} 行`, 'ok');
+});
 addEventListener('beforeunload', e => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
 (async function init() {

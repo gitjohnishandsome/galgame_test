@@ -290,8 +290,11 @@ function setCg(n, fx, fade) {
 }
 // 立繪：同一位置換成另一張圖（換表情、換角色）時，用和「出現」一樣的淡入：
 // 舊圖留在原處淡出，新圖同時淡入（交叉淡化），不再瞬間跳換。instant = 讀檔 / 預覽用，直接換不做動畫
+// 有立繪在畫面上時，背景加高斯模糊（CSS 的 .spr-on）；立繪全部消失就還原
+function syncBgBlur() { $('#stage').classList.toggle('spr-on', POS.some(p => S.V.spr[p])); }
 function setSpr(pos, c, e, instant) {
   S.V.spr[pos] = c ? { c, e } : null;
+  syncBgBlur();
   const img = el.spr[pos];
   if (!(c && chars[c] && chars[c].sprites[e])) { img.style.opacity = 0; return; }
   const src = DIR.chars + chars[c].sprites[e];
