@@ -33,6 +33,8 @@ button.on{background:#a6402f}
 #banner{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:rgba(0,0,0,.85);z-index:8;font-size:48px;font-weight:900;cursor:pointer;text-align:center}
 #banner.endcard{background:#000 center/cover no-repeat;justify-content:flex-end;padding-bottom:46px;transition:opacity 3s ease-in-out .5s}
 #banner small{font-size:22px;font-weight:400;opacity:.7}
+#banner .banner-btn{margin-top:14px;padding:9px 26px;font-size:22px;font-weight:600;color:#ffe6b3;background:rgba(20,16,10,.8);border:1px solid #ffd27a;border-radius:8px;cursor:pointer}
+#banner .banner-btn:hover{background:rgba(70,50,20,.9)}
 .panel{position:absolute;inset:0;background:rgba(8,8,20,.94);z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .panel.hidden{display:none}
 #panel{justify-content:flex-start;padding:30px 80px}
@@ -202,6 +204,13 @@ body.playtest [data-act=save],body.playtest [data-act=load],body.playtest [data-
 .gal-row em{font-style:normal;color:#f2c283;margin-left:auto;font-size:16px}
 .gal-row .gal-lock{height:34px;width:auto}
 .gal-empty{color:#bfa986;font-size:18px}
+.gal-sum-big{display:flex;align-items:center;gap:20px;margin:4px 0 18px}
+.gal-sum-big b{font-size:54px;font-weight:500;color:#fff4dc;letter-spacing:.04em;min-width:130px}
+.gal-bar{flex:1;height:12px;background:rgba(10,8,6,.7);border:1px solid #4a3623;border-radius:6px;overflow:hidden}
+.gal-bar.sm{flex:1;max-width:340px;height:9px}
+.gal-bar i{display:block;height:100%;background:#d9a05b;transition:width .6s}
+.gal-row .gal-toggle{margin-left:12px;font-size:16px}
+.gal-row .gal-toggle+.gal-toggle{margin-left:8px}
 #room{position:absolute;inset:0;z-index:13;overflow:hidden;background:#111;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;color:#fff}
 #room[hidden]{display:none}
 .room-bg{position:absolute;inset:0;background:center/cover no-repeat}
@@ -246,3 +255,47 @@ body.panel-open #btn-mute{display:none}
 .ask-box small{display:block;font-size:19px;opacity:.7;margin-bottom:24px}
 .ask-btns{display:flex;gap:14px;justify-content:center}
 .ask-btns button{font-size:22px;padding:10px 22px}
+
+/* 清醒值計量表：漸閉之眼 */
+#gauge{position:absolute;right:22px;top:190px;width:128px;display:flex;flex-direction:column;align-items:center;gap:6px;z-index:4;color:#ffe6b3;font-size:16px;pointer-events:none;text-shadow:0 1px 3px #000}
+#gauge[hidden]{display:none}
+#gauge svg{width:100%;filter:drop-shadow(0 2px 5px rgba(0,0,0,.6))}
+#gauge-lid{transition:transform 1.4s ease-in-out}
+#gauge[data-stage="2"] #gauge-lid{transform:translateY(14px)}
+#gauge[data-stage="3"] #gauge-lid{transform:translateY(26px)}
+#gauge[data-stage="4"] #gauge-lid{transform:translateY(39px)}
+#gauge[data-stage="5"] #gauge-lid{transform:translateY(60px)}
+#gauge-lash{opacity:0;transition:opacity .5s}
+#gauge[data-stage="5"] #gauge-lash{opacity:1;transition:opacity .6s 1s}
+.gauge-bar{width:12px;height:190px;display:flex;align-items:flex-end;background:rgba(10,10,16,.75);border:1px solid rgba(255,255,255,.35);border-radius:7px;overflow:hidden}
+#gauge-fill{display:block;width:100%;background:#f0ad3c;transition:height .5s}
+#gauge.low{color:#c9b49a}
+#gauge.low #gauge-fill{background:#a8763a}
+#gauge.near svg{animation:gauge-pulse 1.6s ease-in-out infinite}
+@keyframes gauge-pulse{50%{opacity:.55}}
+/* 清醒值段落：選項在左、計量表在右，中間留給背景 */
+#stage.gauge-on #choices{justify-content:flex-start;align-items:flex-start;gap:9px;padding:62px 0 0 24px;background:transparent}
+#stage.gauge-on #choices button{min-width:0;width:350px;padding:9px 14px;font-size:22px;text-align:left}
+#stage.gauge-on #choices.dense{gap:5px;padding-top:52px}
+#stage.gauge-on #choices.dense button:not(.choice-fold){padding:5px 14px;font-size:19px;max-height:40px}
+#stage.gauge-on #choices.dense.folded button:not(.choice-fold){margin-top:-5px}
+#stage.gauge-on #choices .choice-hint{font-size:15px;color:#d9c7a0;text-shadow:0 1px 3px #000;pointer-events:none;margin:-2px 0 2px 4px}
+#stage.gauge-on #choices.folded .choice-hint{display:none}
+#stage.gauge-on #choices button.choice-fold{width:auto;min-width:170px;padding:6px 14px;color:#ffe6b3;border-color:#ffd27a}
+/* 展開 / 收起：一顆接一顆從左邊滑進滑出 */
+#stage.gauge-on #choices button:not(.choice-fold){flex:none;overflow:hidden;max-height:60px;transition:max-height .35s ease,opacity .3s ease,transform .35s ease,padding .35s ease,margin .35s ease,border-width .35s,visibility .35s,background .2s}
+#stage.gauge-on #choices.folded button:not(.choice-fold){max-height:0;opacity:0;transform:translateX(-36px);padding-top:0;padding-bottom:0;margin-top:-9px;border-width:0;visibility:hidden}
+#stage.gauge-on #choices button:nth-child(3){transition-delay:35ms}
+#stage.gauge-on #choices button:nth-child(4){transition-delay:70ms}
+#stage.gauge-on #choices button:nth-child(5){transition-delay:105ms}
+#stage.gauge-on #choices button:nth-child(6){transition-delay:140ms}
+#stage.gauge-on #choices button:nth-child(7){transition-delay:175ms}
+#stage.gauge-on #choices button:nth-child(8){transition-delay:210ms}
+#stage.gauge-on #choices button:nth-child(9){transition-delay:245ms}
+
+/* 選過的選項 */
+#stage #choices button.picked{color:#77727c;background:rgba(12,12,16,.55);border-color:rgba(255,255,255,.1);text-shadow:none}
+
+/* 遊戲設定：標題主題 */
+.set-btns button.on{border-color:#ffd98a;color:#ffd98a}
+.set-btns button:disabled{opacity:.45;cursor:default}

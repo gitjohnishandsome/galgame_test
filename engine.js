@@ -23,6 +23,8 @@ let cfg, chars;
 const cache = {};            // 章節 id -> {ops, labels}
 let cur = null;              // 目前章節
 let S = null;                // 遊戲狀態 {chapter, idx, flags, V, history}
+let replayScene = null;       // 正在「回想場景」裡播放的場景名稱（null = 一般遊玩；回想中不寫自動存檔、不記結局）
+let lastChoiceSave = null;   // 這一章最近一次出現選項時的存檔資料（結局後可以「回到上一個選項」）
 let lastBlock = null;        // 最近一次停下來等玩家時的快照（存檔用）
 let waiting = null;          // 'say' | 'choice' | 'banner' | null
 let busy = false;
@@ -40,8 +42,8 @@ let autoMode = false, autoKey = '', autoAt = 0;
 
 // @cg 檔名 up|down|left|right [秒數]：CG 放大一點點（多出可以移動的邊），再慢慢上下 / 左右移動（鏡頭運鏡）。
 // up = 鏡頭從下往上、down = 從上往下、right = 從左往右、left = 從右往左；秒數預設 8
-const cgFxOf = a => { const dir = a.slice(1).find(x => /^(up|down|left|right)$/.test(x)); return dir ? { dir, sec: Number(a.slice(1).find(x => /^\d/.test(x))) || 8 } : null; };
-const blankV = () => ({ bg: null, cg: null, cgFx: null, pic: null, bgm: null, loops: [], spr: { left: null, center: null, right: null } });
+const cgFxOf = a => { const dir = a.slice(1).find(x => /^(up|down|left|right)$/.test(x)); return dir ? { dir, sec: Number(a.slice(1).find(x => /^\d/.test(x))) || 8, pic: a.includes('pic') } : null; };
+const blankV = () => ({ bg: null, cg: null, cgFx: null, pic: null, bgm: null, gauge: null, loops: [], spr: { left: null, center: null, right: null } });
 
 // ---------- 載入與解析 ----------
 async function getJSON(url) { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(url + ' ' + r.status); return r.json(); }
@@ -57,7 +59,7 @@ async function loadChapter(id) {
 // 指令裡的檔名可以含空白、括號（下載來的音效常常這樣）：@se My Rain (Free).wav loop
 // 做法：把檔名後面的「選項」（loop、秒數、cut、left…）拿掉，剩下的就是檔名，空白與括號轉成網址用的 %20 %28 %29，
 // 之後所有地方都當一個沒有空白的檔名使用
-const FILE_OPT = { bg: /^(fade|cut|black)$/, cg: /^(up|down|left|right|\d+(\.\d+)?)$/, pic: /^(left|center|right|above|push)$/, bgm: /^\d+(\.\d+)?$/, se: /^(loop|\d+(\.\d+)?)$/, voice: /^$/ };
+const FILE_OPT = { bg: /^(fade|cut|black)$/, cg: /^(up|down|left|right|pic|\d+(\.\d+)?)$/, pic: /^(left|center|right|above|push)$/, bgm: /^\d+(\.\d+)?$/, se: /^(loop|\d+(\.\d+)?)$/, voice: /^$/ };
 const encName = s => s.replace(/ /g, '%20').replace(/\(/g, '%28').replace(/\)/g, '%29');
 function normArg(cmd, arg) {
   if (!(cmd in FILE_OPT) || !arg) return arg;
@@ -260,6 +262,8 @@ function cgPlan(iw, ih, dir) {
   const [a, b] = { up: ['50% 100%', `50% ${100 - t}%`], down: ['50% 0%', `50% ${t}%`], right: ['0% 50%', `${t}% 50%`], left: ['100% 50%', `${100 - t}% 50%`] }[dir];
   return { size: `${iw * c}px ${ih * c}px`, from: a, to: b, vert, w: iw * c, h: ih * c, endPct: Number(b.split(' ')[1].replace('%', '')) };   // vert / w / h / endPct：上下移動結束後縮成直式 CG 要用
 }
+// 加上 pic（@cg 檔名 up 8 pic）：只移一次，停下來後縮成置中的直式 CG；移動中點一下畫面就直接變直式
+let cgSettle = null;    // 正在移動中的 pic 運鏡：呼叫它 = 立刻變成直式
 // fade = 換圖時要不要漸變：舊的 CG 複製一份蓋在上面淡出（和換背景一樣），新的在下面；原本沒有 CG（或 @cg off 剛淡完）就是新的從透明淡入。
 // 讀檔、編輯器預覽、快進都不傳 fade，直接換
 function setCg(n, fx, fade) {
@@ -269,12 +273,14 @@ function setCg(n, fx, fade) {
   if (fade && !EDITOR && n && prev && prev !== n && op > 0.05) {
     ghost = document.createElement('div'); ghost.className = 'layer bgghost';
     ghost.style.backgroundImage = el.cg.style.backgroundImage; ghost.style.backgroundSize = cs.backgroundSize; ghost.style.backgroundPosition = cs.backgroundPosition;
+    ghost.style.backgroundRepeat = cs.backgroundRepeat; ghost.style.backgroundColor = cs.backgroundColor;
     ghost.style.opacity = op; el.cg.after(ghost);
   }
   el.cg._img = n || prev;
   el.cg.getAnimations().forEach(an => { if (!(an instanceof CSSTransition)) an.cancel(); });   // 只停運鏡，保留淡入淡出
-  el.cg.style.backgroundSize = ''; el.cg.style.backgroundPosition = '';
+  cgSettle = null;
   if (n) {
+    Object.assign(el.cg.style, { backgroundSize: '', backgroundPosition: '', backgroundRepeat: '', backgroundColor: '' });   // 收起時不重設，淡出中才不會突然跳回鋪滿
     if (fade && !EDITOR && !ghost && op <= 0.05) { el.cg.style.opacity = 0; void el.cg.offsetWidth; }   // 從無到有：從透明淡入
     el.cg.style.backgroundImage = `url(${DIR.cg + n})`; el.cg.style.opacity = 1;
   } else el.cg.style.opacity = 0;
@@ -289,6 +295,25 @@ function setCg(n, fx, fade) {
       if (el.cg._tok !== tok) return;                         // 已經換成別張 / 收起了
       const p = cgPlan(im.naturalWidth, im.naturalHeight, fx.dir);
       el.cg.style.backgroundSize = p.size;
+      if (fx.pic) {
+        const k = Math.min(1216 / im.naturalWidth, 832 / im.naturalHeight);
+        const end = { backgroundSize: `${im.naturalWidth * k}px ${im.naturalHeight * k}px`, backgroundPosition: '50% 50%', backgroundColor: 'rgba(0,0,0,.6)' };
+        const show = () => Object.assign(el.cg.style, end, { backgroundRepeat: 'no-repeat' });
+        if (EDITOR || !fade) { show(); return; }                  // 讀檔、快進、編輯器預覽：直接是直式
+        el.cg.style.backgroundRepeat = 'no-repeat';
+        const pan = el.cg.animate([{ backgroundPosition: p.from }, { backgroundPosition: p.to }], { duration: fx.sec * 1000, easing: 'linear', fill: 'forwards' });
+        // smooth = 移動走完：先淡出，再淡入直式圖；點一下（smooth = false）= 直接切換
+        let out = null;
+        const swap = () => { cgSettle = null; pan.cancel(); if (out) out.cancel(); show(); };
+        const settle = smooth => {
+          if (!smooth) { swap(); return; }
+          out = el.cg.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 600, easing: 'ease-in', fill: 'forwards' });
+          out.onfinish = () => { if (el.cg._tok !== tok) return; swap(); el.cg.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700, easing: 'ease-out' }); };
+        };
+        pan.onfinish = () => { if (el.cg._tok === tok) settle(true); };
+        cgSettle = () => settle(false);
+        return;
+      }
       if (EDITOR) { el.cg.style.backgroundPosition = p.from; return; }   // 編輯器左側點選：只顯示放大後的樣子（起點），不跟著移動
       const an = el.cg.animate([{ backgroundPosition: p.from }, { backgroundPosition: p.to }], { duration: fx.sec * 1000, easing: 'linear', direction: 'alternate', iterations: Infinity });   // 來回重複移動，直到換圖 / @cg off
     };
@@ -367,6 +392,7 @@ function applyV(V) {
   setPic(V.pic);
   for (const p of POS) setSpr(p, V.spr[p] && V.spr[p].c, V.spr[p] && V.spr[p].e, true);
   setBgm(V.bgm);
+  S.V.gauge = V.gauge || null; syncGauge();
   S.V.loops = [...(V.loops || [])];
   syncLoops(S.V.loops);
 }
@@ -586,6 +612,18 @@ function run() {
   }
 }
 
+// 計量表：@gauge 旗標名 標籤 → 右側顯示該旗標（0～100）；@gauge off 收起來。數值用 @set 增減
+function syncGauge() {
+  const g = S && S.V.gauge, box = $('#gauge');
+  box.hidden = !g;
+  $('#stage').classList.toggle('gauge-on', !!g);          // 有計量表時，選項排到左側
+  if (!g) return;
+  const v = Math.max(0, Math.min(100, Number(S.flags[g.flag]) || 0));
+  $('#gauge-fill').style.height = v + '%';
+  box.dataset.stage = v >= 95 ? 5 : v >= 75 ? 4 : v >= 55 ? 3 : v >= 35 ? 2 : 1;   // 數值越高眼皮越闔：1 = 全開，5 = 閉上（style.css）
+  box.classList.toggle('low', v < 80); box.classList.toggle('near', v >= 75);   // 快滿了才閃
+}
+
 function snapshot() { lastBlock = { idx: S.idx - 1, V: clone(S.V), flags: clone(S.flags) }; autosave(); }
 
 // 回傳 true 表示流程在此暫停（等玩家或非同步動作自行呼叫 run）
@@ -636,12 +674,19 @@ function exec(op) {
       for (const p of POS)
         if (a[0] === 'all' || p === a[0] || (S.V.spr[p] && S.V.spr[p].c === a[0])) setSpr(p, null);
       break;
+    case 'gauge':
+      S.V.gauge = a[0] && a[0] !== 'off' ? { flag: a[0], label: a[1] || a[0] } : null;
+      syncGauge(); break;
     case 'set': {
       const m = op.arg.match(/^(\w+)\s*(\+=|-=|=)\s*(.+)$/);
       if (m) {
         const v = /^-?\d+(\.\d+)?$/.test(m[3]) ? Number(m[3]) : m[3];
         if (m[2] === '=') S.flags[m[1]] = v;
         else S.flags[m[1]] = (S.flags[m[1]] || 0) + (m[2] === '+=' ? v : -v);
+        syncGauge();
+        const g = S.V.gauge;                                             // 計量表正在顯示且數值增減：焦糖滴落音效
+        if (g && g.flag === m[1] && m[2] !== '=' && !holding && !skipMode)
+          playSe(`gauge/2_caramel_drop_${m[2] === '+=' ? 'up' : 'down'}.wav`);
       }
       break;
     }
@@ -656,14 +701,23 @@ function exec(op) {
       break;
     }
     case 'jump': return goto(a[0]);
-    case 'chapter': enterChapter(a[0], a[1]); return true;
+    case 'chapter': if (replayScene) { endReplay(); return true; } enterChapter(a[0], a[1]); return true;
     case 'ending': {
+      if (replayScene) { endReplay(); return true; }
+      if (lastChoiceSave && lastChoiceSave.chapter === S.chapter) { const es = LS.get('ending_saves', {}); es[op.arg] = lastChoiceSave; LS.set('ending_saves', es); }   // 結局一覽的「從分歧點重玩」用
       const list = LS.get('endings', []);
       if (!list.includes(op.arg)) { list.push(op.arg); LS.set('endings', list); }
-      showBanner(`結局：${op.arg}`, '點擊繼續', () => run());
+      showBanner(`結局：${op.arg}`, '已解鎖，可在「鑑賞」查看　點擊繼續', () => run());
       return true;
     }
+    case 'scene': {                                          // @scene 名稱 = 回想場景的起點（走到這裡就解鎖）；@scene end = 終點
+      const nm = (op.arg || '').trim();
+      if (nm === 'end') { if (replayScene) { endReplay(); return true; } }
+      else if (nm && !replayScene) { const sc = LS.get('scenes', {}); sc[nm] = { chapter: S.chapter, flags: clone(S.flags), V: clone(S.V) }; LS.set('scenes', sc); }
+      break;
+    }
     case 'end':
+      if (replayScene) { endReplay(); return true; }
       if (a[0] === 'card') {                                  // @end card 圖檔：對話框先消失，圖（assets/bg/）再緩緩淡入，點擊回標題
         [el.box, el.name, el.mark, el.choices].forEach(x => { x.style.display = 'none'; });
         const f = a.slice(1).join(' ');
@@ -671,7 +725,15 @@ function exec(op) {
         if (f) el.banner.style.backgroundImage = `url(${DIR.bg + encName(f)})`;
         el.banner.style.opacity = 0; void el.banner.offsetWidth; el.banner.style.opacity = 1;
       }
-      else showBanner('— 完 —', '感謝遊玩', toTitle);
+      else {
+        showBanner('— 完 —', '感謝遊玩　點擊回到標題', toTitle);
+        if (lastChoiceSave && lastChoiceSave.chapter === S.chapter) {               // 這一章裡有選項：讓玩家直接回到最近的分歧點重選
+          const data = lastChoiceSave, b = document.createElement('button');
+          b.className = 'banner-btn'; b.textContent = '↩ 回到上一個選項';
+          b.onclick = e => { e.stopPropagation(); el.banner.style.display = 'none'; waiting = null; bannerCb = null; loadSave(null, data); };
+          el.banner.appendChild(b);
+        }
+      }
       return true;
   }
   return false;
@@ -689,6 +751,7 @@ async function enterChapter(id, label) {
   busy = true;
   try {
     cur = await loadChapter(id);
+    if (lastChoiceSave && lastChoiceSave.chapter !== id) lastChoiceSave = null;
     S.chapter = id; S.idx = label && label in cur.labels ? cur.labels[label] : 0;
     const un = LS.get('unlocked', []);
     if (!un.includes(id)) { un.push(id); LS.set('unlocked', un); }
@@ -743,16 +806,36 @@ function finishTyping() {
   el.text.textContent = typing.full; typing = null; el.mark.style.display = 'block';
 }
 
+// 清醒值段落的選項很多，給一個展開 / 收起鈕；每次出現選項都先展開，玩家可以自己收起
+function addFoldButton(n) {
+  let choicesFolded = false;
+  const b = document.createElement('button');
+  b.className = 'choice-fold';
+  const sync = () => {
+    el.choices.classList.toggle('folded', choicesFolded);
+    b.textContent = choicesFolded ? `▶ 行動（${n}）` : '▼ 收起行動';
+  };
+  b.onclick = e => { e.stopPropagation(); choicesFolded = !choicesFolded; sync(); };
+  el.choices.appendChild(b); sync();
+  const h = document.createElement('div'); h.className = 'choice-hint'; h.textContent = '選過的會變暗　全部完成後繼續';
+  el.choices.appendChild(h);
+}
+
 function showChoice(op) {
   waiting = 'choice';
   snapshot();
+  lastChoiceSave = clone(packSave());
   skipMode = false; syncSkipBtn(); setAuto(false);
-  el.choices.innerHTML = '';
+  el.choices.innerHTML = ''; el.choices.classList.remove('folded'); el.choices.classList.toggle('dense', !!S.V.gauge && op.opts.length >= 8);
+  if (S.V.gauge) addFoldButton(op.opts.length);
   op.opts.forEach(o => {
     const b = document.createElement('button');
     b.textContent = o.text;
+    const key = `${S.chapter}:${op.line}:${o.text}`;          // 這一輪在「這一組選項」選過的會變暗（仍可再選）；記在旗標裡，跟著存檔走
+    if ((S.flags._picked || []).includes(key)) b.classList.add('picked');
     b.onclick = e => {
       e.stopPropagation();
+      if (!(S.flags._picked || []).includes(key)) S.flags._picked = [...(S.flags._picked || []), key];
       el.choices.style.display = 'none';
       S.history.push({ key: '', name: '選擇', text: o.text });
       waiting = null;
@@ -874,6 +957,7 @@ stage.addEventListener('contextmenu', e => { if (inGame()) { e.preventDefault();
 stage.addEventListener('click', e => {
   if (e.target.closest(ignoreSel) || suppressClick) return;
   if (uiHidden) { setUiHidden(false); return; }
+  if (cgSettle) { cgSettle(); return; }                     // 運鏡中點一下：直接變成直式 CG
   if (autoMode) { setAuto(false); return; }                 // 自動播放中點畫面 = 停下來
   advance();
 });
@@ -884,7 +968,7 @@ document.addEventListener('keydown', e => {
   }
   if (!el.panel.classList.contains('hidden') || !el.title.classList.contains('hidden')) return;
   if (e.key === 'h' || e.key === 'H') { if (inGame()) setUiHidden(!uiHidden); return; }
-  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (uiHidden) setUiHidden(false); else if (autoMode) setAuto(false); else advance(); }
+  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (uiHidden) setUiHidden(false); else if (cgSettle) cgSettle(); else if (autoMode) setAuto(false); else advance(); }
   // A 自動播放、Q 快速存檔、L 快速讀檔、F 全螢幕（按著 Ctrl / Alt 時留給瀏覽器）
   if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && inGame()) {
     const k = e.key.toLowerCase();
@@ -999,6 +1083,7 @@ function visualAt(ch, idx) {
   for (let i = 0; i < idx && i < ch.ops.length; i++) {
     const op = ch.ops[i], a = (op.arg || '').split(/\s+/);
     switch (op.t) {
+      case 'gauge': V.gauge = a[0] && a[0] !== 'off' ? { flag: a[0], label: a[1] || a[0] } : null; break;
       case 'bg': V.bg = !a[0] || a[0] === 'off' ? null : a[0]; break;
       case 'cg': V.cg = !a[0] || a[0] === 'off' ? null : a[0]; V.cgFx = V.cg ? cgFxOf(a) : null; break;
       case 'pic': V.pic = !a[0] ? null : picState(a, V.pic); break;
@@ -1030,10 +1115,11 @@ function packSave() {
     history: S.history, time: Date.now(),
     label: chapterTitle(S.chapter), preview: line ? line.text.slice(0, 24) : '' };
 }
-function autosave() { if (lastBlock) LS.set('save_auto', packSave()); }
+function autosave() { if (lastBlock && !replayScene) LS.set('save_auto', packSave()); }
 function saveTo(slot) { if (lastBlock) LS.set('save_' + slot, packSave()); }
-async function loadSave(slot) {
-  const d = LS.get('save_' + slot, null);
+async function loadSave(slot, data) {
+  if (!data) replayScene = null;
+  const d = data || LS.get('save_' + slot, null);
   if (!d) return;
   busy = true;
   try { cur = await loadChapter(d.chapter); } catch (e) { busy = false; alert('載入失敗：' + e.message); return; }
@@ -1122,22 +1208,24 @@ function alignTitle() {
 addEventListener('resize', () => requestAnimationFrame(alignTitle));
 
 function toTitle() {
+  replayScene = null;
   if (PLAYTEST) { try { parent.postMessage({ type: 'done' }, location.origin); } catch (e) {} return; }
   waiting = null; skipMode = false; syncSkipBtn(); setAuto(false); closePanel(); setUiHidden(false);
-  el.menubar.style.display = 'none'; el.box.style.display = 'none';
+  el.menubar.style.display = 'none'; el.box.style.display = 'none'; $('#gauge').hidden = true; $('#stage').classList.remove('gauge-on');
   el.choices.style.display = 'none'; el.banner.style.display = 'none';
   if (typing) clearInterval(typing.timer);
   typing = null;
   stopSeLoop(null, 0.8);
   stopSeOnce(null, 300);
-  setBgm(cfg.titleBgm || null);
+  applyTitleBg(); setBgm(themeNow().bgm || null);
   el.title.classList.remove('hidden');
+  checkThemes();
   requestAnimationFrame(fitTitleLogos);
   $('#btn-continue').disabled = !LS.get('save_auto', null);
 }
 function newGame(chapterId) {
   S = { chapter: chapterId, idx: 0, flags: {}, V: blankV(), history: [] };
-  lastBlock = null;
+  lastBlock = null; lastChoiceSave = null; replayScene = null;
   applyV(S.V); startPlay();
   enterChapter(chapterId);
 }
@@ -1183,7 +1271,7 @@ function slotThumb(V) {
   return V.bg ? `url("${DIR.bg + V.bg}")` : '';
 }
 // ---------- 存檔匯出 / 匯入 ----------
-const SAVE_KEY = /^(save_(auto|quick|\d+)|read|cg|bgs|room|unlocked|endings|mute)$/;
+const SAVE_KEY = /^(save_(auto|quick|\d+)|read|cg|bgs|room|unlocked|endings|mute|themes|titleTheme)$/;
 function exportSaves() {
   const data = {};
   for (let i = 0; i < localStorage.length; i++) {
@@ -1211,6 +1299,7 @@ function importSaves(file) {
       const v = obj.data[k];
       if (k === 'endings' || k === 'unlocked') LS.set(k, [...new Set([...(LS.get(k, [])), ...(Array.isArray(v) ? v : [])])]);
       else if (k === 'read' || k === 'cg' || k === 'bgs') LS.set(k, Object.assign(LS.get(k, {}), v && typeof v === 'object' ? v : {}));
+      else if (k === 'themes') LS.set(k, !!LS.get('themes', false) || !!v);
       else LS.set(k, v);
     }
     read = LS.get('read', {});
@@ -1225,6 +1314,17 @@ $('#import-file').addEventListener('change', e => {
   if (f) importSaves(f);
 });
 
+function devGroup() {
+  const g = document.createElement('div'); g.className = 'set-group';
+  g.innerHTML = '<h3>工程師模式</h3><div class="set-btns"><button></button></div><p class="set-note">只有在本機開啟時看得到。開啟後標題主題、CG、結局、章節全部可用，不影響真正的收集進度。</p>';
+  const b = g.querySelector('button'); b.textContent = devMode() ? '已開啟（點一下關閉）' : '已關閉（點一下開啟）'; b.classList.toggle('on', devMode());
+  b.onclick = () => {
+    LS.set('devmode', !devMode()); applyTitleBg();
+    if (!el.title.classList.contains('hidden')) setBgm(themeNow().bgm || null);
+    openPanel('遊戲設定', settingsPanel);
+  };
+  return g;
+}
 function settingsPanel(body) {
   const g1 = document.createElement('div'); g1.className = 'set-group';
   g1.innerHTML = '<h3>音量設定</h3>';
@@ -1242,7 +1342,7 @@ function settingsPanel(body) {
   g1.appendChild(note);
   const g2 = document.createElement('div'); g2.className = 'set-group';
   g2.innerHTML = '<h3>存檔管理</h3><div class="set-btns"><button data-act="export">匯出存檔</button><button data-act="import">匯入存檔</button><button data-act="clear">清除記錄</button></div><p class="set-note">存檔只存在這個瀏覽器裡，換裝置或清除瀏覽器資料前請先匯出。</p>';
-  body.append(g1, readingGroup(), g2);
+  body.append(g1, readingGroup(), ...(themes.length > 1 ? [themeGroup()] : []), g2, ...(LOCAL ? [devGroup()] : []));
 }
 function readingGroup() {
   const g = document.createElement('div'); g.className = 'set-group';
@@ -1312,6 +1412,9 @@ function panelEmpty(body, msg) { body.innerHTML = `<p class="empty">${msg}</p>`;
 const galEl = { root: $('#gallery'), main: $('#gal-main'), title: $('#gal-title'), bg: $('#gal-bg'), viewer: $('#cg-viewer') };
 let galTab = 'cg', galPage = 0, galCatalog = null, galViewer = null;
 const unlockedCg = () => LS.get('cg', {});
+// 工程師模式：只有本機開啟時能用。鑑賞和標題主題「看起來」全部解鎖，不寫入任何解鎖紀錄，關掉就回到原本的進度
+const devMode = () => LOCAL && !!LS.get('devmode', false);
+const viewCg = () => devMode() ? Object.fromEntries(galCatalog.items.flatMap(i => i.files).map(f => [f, 1])) : unlockedCg();
 function unlockCg(name) {
   if (!name || name === 'off' || EDITOR) return;
   const m = unlockedCg();
@@ -1330,7 +1433,7 @@ function lockImg() {
 }
 async function buildCatalog() {
   if (galCatalog) return galCatalog;
-  const files = [], endings = [], bgs = [];
+  const files = [], endings = [], bgs = [], scenes = [];
   let manual = null;
   try { manual = await getJSON('gallery.json'); } catch (e) {}
   for (const c of cfg.chapters) {
@@ -1338,6 +1441,7 @@ async function buildCatalog() {
     for (const op of ch.ops) {
       if (op.t === 'cg' || op.t === 'pic') { const n = (op.arg || '').split(/\s+/)[0]; if (n && n !== 'off' && !files.includes(n)) files.push(n); }
       else if (op.t === 'bg') { const n = (op.arg || '').split(/\s+/)[0]; if (n && n !== 'off' && !bgs.includes(n)) bgs.push(n); }
+      else if (op.t === 'scene') { const n = (op.arg || '').trim(); if (n && n !== 'end' && !scenes.some(x => x.name === n)) scenes.push({ name: n, chapter: c.title }); }
       else if (op.t === 'ending') { const n = (op.arg || '').trim(); if (n && !endings.some(x => x.name === n)) endings.push({ name: n, chapter: c.title }); }
     }
   }
@@ -1348,9 +1452,59 @@ async function buildCatalog() {
   });
   files.filter(f => !used.has(f)).forEach(f => items.push({ title: '', files: [f] }));
   items.forEach((it, i) => { if (!it.title) it.title = 'CG ' + String(i + 1).padStart(2, '0'); });
-  galCatalog = { items, endings, bgs };
+  galCatalog = { items, endings, bgs, scenes };
   return galCatalog;
 }
+// ---------- 標題主題：事件 CG 和結局全部收集完後，可以更換標題的桌布與音樂（只能選 index.json 的 titleThemes 提供的組合）----------
+let themes = [];
+async function loadThemes() {
+  const base = { name: '原版', bg: cfg.titleBg, bgm: cfg.titleBgm };
+  const extra = (cfg.titleThemes || []).filter(t => t && t.name && (t.bg || t.bgm))
+    .map(t => ({ name: t.name, bg: t.bg || base.bg, bgm: t.bgm || base.bgm }));
+  const has = async url => { try { return (await fetch(url, { method: 'HEAD', cache: 'no-cache' })).ok; } catch (e) { return false; } };
+  const ok = await Promise.all(extra.map(async t => (!t.bg || await has(DIR.bg + t.bg)) && (!t.bgm || await has(DIR.bgm + t.bgm))));
+  themes = [base, ...extra.filter((t, i) => ok[i])];        // 檔名打錯或檔案不在的組合不列出
+}
+const themeUnlocked = () => devMode() || !!LS.get('themes', false);      // 解鎖後不收回（之後新增 CG 也一樣）
+const themeNow = () => (themeUnlocked() && themes.find(t => t.name === LS.get('titleTheme', ''))) || themes[0] || { bg: cfg.titleBg, bgm: cfg.titleBgm };
+function applyTitleBg() { const t = themeNow(); if (t.bg) el.title.style.backgroundImage = `url(${DIR.bg + t.bg})`; }
+async function themeProgress() {
+  const { items, endings } = await buildCatalog(), un = unlockedCg(), got = LS.get('endings', []);
+  const files = items.flatMap(i => i.files);
+  return { cg: files.filter(f => un[f]).length, cgAll: files.length, end: endings.filter(e => got.includes(e.name)).length, endAll: endings.length };
+}
+async function checkThemes() {
+  if (EDITOR || PLAYTEST || themeUnlocked() || themes.length < 2) return;
+  const p = await themeProgress();
+  if (themeUnlocked() || !p.cgAll || p.cg < p.cgAll || p.end < p.endAll) return;
+  LS.set('themes', true);
+  toast('已解鎖「標題主題」：到「遊戲設定」更換標題的桌布與音樂');
+}
+function themeGroup() {
+  const g = document.createElement('div'); g.className = 'set-group';
+  g.innerHTML = '<h3>標題主題</h3><div class="set-btns"></div><p class="set-note"></p>';
+  const btns = g.querySelector('.set-btns'), note = g.querySelector('.set-note');
+  const draw = () => {
+    const open = themeUnlocked(), cur = themeNow().name;
+    btns.textContent = '';
+    themes.forEach(t => {
+      const b = document.createElement('button'); b.textContent = open || t === themes[0] ? t.name : `🔒 ${t.name}`;
+      b.disabled = !open; b.classList.toggle('on', t.name === cur);
+      b.onclick = () => {
+        LS.set('titleTheme', t.name); draw(); applyTitleBg();
+        if (!el.title.classList.contains('hidden')) setBgm(t.bgm || null);   // 遊戲中只記下選擇，回標題時才換音樂
+      };
+      btns.appendChild(b);
+    });
+    if (open) { note.textContent = '更換標題畫面的桌布與音樂。'; return; }
+    note.textContent = '收集完所有事件 CG 和結局後解鎖。';
+    themeProgress().then(p => { if (!themeUnlocked()) note.textContent = `收集完所有事件 CG 和結局後解鎖。目前：事件 CG ${p.cg}/${p.cgAll}、結局 ${p.end}/${p.endAll}`; });
+  };
+  draw();
+  checkThemes().then(draw);
+  return g;
+}
+
 function galSetTitle(t) { galEl.title.textContent = t; }
 function galTop(left, right, extra) {
   const d = document.createElement('div'); d.className = 'gal-top';
@@ -1366,7 +1520,7 @@ function lockedCard() {
   c.append(th, cap); return c;
 }
 function renderGalCg() {
-  const { items } = galCatalog, un = unlockedCg();
+  const { items } = galCatalog, un = viewCg();
   const total = items.reduce((s, i) => s + i.files.length, 0), got = items.reduce((s, i) => s + i.files.filter(f => un[f]).length, 0);
   const blur = LS.get('galblur', true) !== false;
   const tg = document.createElement('button'); tg.className = 'gal-toggle'; tg.textContent = '縮圖模糊：' + (blur ? '開' : '關');
@@ -1396,16 +1550,79 @@ function renderGalCg() {
     galEl.main.appendChild(pg);
   }
 }
+// ---------- 回想場景 ----------
+function renderGalScene() {
+  const { scenes } = galCatalog, got = LS.get('scenes', {}) || {};
+  galEl.main.textContent = '';
+  galEl.main.appendChild(galTop('回想場景', `${scenes.filter(s => got[s.name]).length} / ${scenes.length}`));
+  const list = document.createElement('div'); list.className = 'gal-list';
+  scenes.forEach(s => {
+    const ok = !!got[s.name];
+    const r = document.createElement('div'); r.className = 'gal-row' + (ok ? ' open click' : '');
+    if (ok) { const n = document.createElement('span'); n.textContent = s.name; const em = document.createElement('em'); em.textContent = s.chapter + '　▶ 回想'; r.append(n, em); r.onclick = () => playScene(s.name); }
+    else { r.appendChild(lockImg()); const n = document.createElement('span'); n.textContent = '？？？'; const em = document.createElement('em'); em.textContent = '尚未經歷'; r.append(n, em); }
+    list.appendChild(r);
+  });
+  if (!scenes.length) { const p = document.createElement('p'); p.className = 'gal-empty'; p.textContent = '這個遊戲還沒有設定回想場景（在章節裡用 @scene 名稱 … @scene end 框起來）。'; list.appendChild(p); }
+  galEl.main.appendChild(list);
+}
+// 從場景起點重新播放：載入章節 → 找到那個 @scene 指令 → 用解鎖時記下的旗標與畫面，從下一個指令開始
+async function playScene(name) {
+  const rec = (LS.get('scenes', {}) || {})[name]; if (!rec) return;
+  let ch; try { ch = await loadChapter(rec.chapter); } catch (e) { alert('載入失敗：' + e.message); return; }
+  const i = ch.ops.findIndex(o => o.t === 'scene' && (o.arg || '').trim() === name);
+  if (i < 0) { toast('找不到這個場景的起點，可能劇情改過了。'); return; }
+  closeGallery();
+  replayScene = name;
+  loadSave(null, { v: 2, chapter: rec.chapter, idx: i + 1, anchor: null, flags: rec.flags, V: rec.V, history: [] });
+}
+function endReplay() {
+  replayScene = null;
+  showBanner('回想結束', '點擊回到鑑賞', () => { toTitle(); openGallery('scene'); });
+}
+
+// ---------- 總進度 ----------
+function renderGalSum() {
+  const { items, endings, scenes } = galCatalog, un = unlockedCg();
+  const unCh = LS.get('unlocked', []), gotEnd = LS.get('endings', []), gotSc = LS.get('scenes', {}) || {};
+  const rows = [
+    ['事件 CG', items.reduce((s, i) => s + i.files.filter(f => un[f]).length, 0), items.reduce((s, i) => s + i.files.length, 0), 'cg'],
+    ['結局', endings.filter(e => gotEnd.includes(e.name)).length, endings.length, 'end'],
+    ['章節', cfg.chapters.filter(c => c.open || unCh.includes(c.id)).length, cfg.chapters.length, 'ch'],
+    ['回想場景', scenes.filter(s => gotSc[s.name]).length, scenes.length, 'scene'],
+  ];
+  const got = rows.reduce((s, r) => s + r[1], 0), total = rows.reduce((s, r) => s + r[2], 0), pct = total ? Math.floor(got / total * 100) : 0;
+  galEl.main.textContent = '';
+  galEl.main.appendChild(galTop('總進度', `${got} / ${total}`));
+  const big = document.createElement('div'); big.className = 'gal-sum-big';
+  big.innerHTML = `<b>${pct}%</b><div class="gal-bar"><i style="width:${pct}%"></i></div>`;
+  galEl.main.appendChild(big);
+  const list = document.createElement('div'); list.className = 'gal-list';
+  rows.forEach(([name, g, t, tab]) => {
+    const r = document.createElement('div'); r.className = 'gal-row open click';
+    const p = t ? Math.round(g / t * 100) : 0;
+    r.innerHTML = `<span>${name}</span><div class="gal-bar sm"><i style="width:${p}%"></i></div><em>${g} / ${t}（${p}%）</em>`;
+    r.onclick = () => { galTab = tab; galPage = 0; renderGal(); };
+    list.appendChild(r);
+  });
+  galEl.main.appendChild(list);
+}
+
 function renderGalEnd() {
-  const { endings } = galCatalog, got = LS.get('endings', []);
+  const { endings } = galCatalog, got = devMode() ? endings.map(e => e.name) : LS.get('endings', []);
   galEl.main.textContent = '';
   galEl.main.appendChild(galTop('已達成的結局', `${endings.filter(e => got.includes(e.name)).length} / ${endings.length}`));
   const list = document.createElement('div'); list.className = 'gal-list';
   endings.forEach(e => {
     const ok = got.includes(e.name);
     const r = document.createElement('div'); r.className = 'gal-row' + (ok ? ' open' : '');
-    if (ok) { const n = document.createElement('span'); n.textContent = e.name; const em = document.createElement('em'); em.textContent = e.chapter; r.append(n, em); }
-    else { r.appendChild(lockImg()); const n = document.createElement('span'); n.textContent = '？？？'; const em = document.createElement('em'); em.textContent = '未達成'; r.append(n, em); }
+    const hint = (cfg.endingHints || {})[e.name];
+    if (ok) {
+      const n = document.createElement('span'); n.textContent = e.name; const em = document.createElement('em'); em.textContent = e.chapter; r.append(n, em);
+      const sv = (LS.get('ending_saves', {}) || {})[e.name];
+      if (sv) { const b = document.createElement('button'); b.className = 'gal-toggle'; b.textContent = '從分歧點重玩'; b.title = '回到導向這個結局的最後一個選項，重新選擇'; b.onclick = () => { closeGallery(); loadSave(null, sv); }; r.append(b); }
+    }
+    else { r.appendChild(lockImg()); const n = document.createElement('span'); n.textContent = '？？？'; const em = document.createElement('em'); em.textContent = hint ? '提示：' + hint : '未達成'; r.append(n, em); }
     list.appendChild(r);
   });
   if (!endings.length) { const p = document.createElement('p'); p.className = 'gal-empty'; p.textContent = '這個遊戲還沒有設定結局。'; list.appendChild(p); }
@@ -1545,12 +1762,12 @@ function openRoom() {
 }
 function closeRoom() { roomEl.hidden = true; roomEl.textContent = ''; }
 function renderGalCh() {
-  const un = LS.get('unlocked', []);
+  const un = devMode() ? cfg.chapters.map(c => c.id) : LS.get('unlocked', []);
   galEl.main.textContent = '';
-  galEl.main.appendChild(galTop('章節', `已解鎖 ${cfg.chapters.filter(c => un.includes(c.id)).length} / ${cfg.chapters.length}`));
+  galEl.main.appendChild(galTop('章節', `已解鎖 ${cfg.chapters.filter(c => c.open || un.includes(c.id)).length} / ${cfg.chapters.length}`));
   const list = document.createElement('div'); list.className = 'gal-list';
   cfg.chapters.forEach(c => {
-    const ok = un.includes(c.id);
+    const ok = c.open || un.includes(c.id);                  // index.json 的 "open": true = 不用解鎖就能選
     const r = document.createElement('div'); r.className = 'gal-row' + (ok ? ' open click' : '');
     if (ok) { const n = document.createElement('span'); n.textContent = c.title; const em = document.createElement('em'); em.textContent = '從這章開始'; r.append(n, em); r.onclick = () => { closeGallery(); newGame(c.id); }; }
     else { r.appendChild(lockImg()); const n = document.createElement('span'); n.textContent = '？？？（未解鎖）'; r.appendChild(n); }
@@ -1560,12 +1777,12 @@ function renderGalCh() {
 }
 function renderGal() {
   galEl.root.querySelectorAll('.gal-menu button[data-gal]').forEach(b => b.classList.toggle('on', b.dataset.gal === galTab));
-  galSetTitle({ cg: 'CG 鑑賞', end: '結局一覽', ch: '章節選擇' }[galTab]);
-  ({ cg: renderGalCg, end: renderGalEnd, ch: renderGalCh }[galTab])();
+  galSetTitle({ sum: '總進度', cg: 'CG 鑑賞', end: '結局一覽', ch: '章節選擇', scene: '回想場景' }[galTab]);
+  ({ sum: renderGalSum, cg: renderGalCg, end: renderGalEnd, ch: renderGalCh, scene: renderGalScene }[galTab])();
 }
 async function openGallery(tab) {
-  galTab = tab || 'cg';
-  if (cfg.titleBg) galEl.bg.style.backgroundImage = `url(${DIR.bg + cfg.titleBg})`;
+  galTab = tab || 'sum';
+  if (themeNow().bg) galEl.bg.style.backgroundImage = `url(${DIR.bg + themeNow().bg})`;
   galEl.root.hidden = false;
   await buildCatalog();
   renderGal();
@@ -1616,7 +1833,7 @@ document.addEventListener('click', e => {
     case 'ask-save': closeAsk(); quickSave(); toTitle(); break;
     case 'ask-leave': closeAsk(); toTitle(); break;
     case 'ask-cancel': closeAsk(); break;
-    case 'gallery': openGallery('cg'); break;
+    case 'gallery': openGallery('sum'); break;
     case 'chapters': openGallery('ch'); break;
     case 'endings': openGallery('end'); break;
     case 'clear':
@@ -1724,10 +1941,12 @@ if (EDITOR) addEventListener('message', e => {
   }
   // 首次載入：先等標題畫面的圖（有進度條），標題音樂與第一章在背景載入
   $('#loading-title').textContent = cfg.title;
-  await withLoading([cfg.titleBg, cfg.titleLogo, cfg.titleSubLogo].filter(Boolean).map(n => DIR.bg + n), '載入中', true);
+  await loadThemes();
+  applyTitleBg();
+  await withLoading([themeNow().bg, cfg.titleLogo, cfg.titleSubLogo].filter(Boolean).map(n => DIR.bg + n), '載入中', true);
   toTitle();
   await hideLoading();
-  if (cfg.titleBgm) loadAsset(DIR.bgm + cfg.titleBgm);
+  if (themeNow().bgm) loadAsset(DIR.bgm + themeNow().bgm);
   preload(chapterIds()[0]);
 })();
 })();

@@ -31,7 +31,7 @@ ASSETS = ROOT / "assets"
 CORE = ["index.html", "style.css", "engine.js", "chars.json"]
 DIRS = {"bg": "bg", "cg": "cg", "pic": "cg", "bgm": "bgm", "se": "se", "voice": "voice"}
 # 指令名稱後面可以接的「選項」（和 engine.js 的 normArg 規則一致）：檔名可含空白，要把尾端的選項拿掉
-OPT = {"bg": r"^(fade|cut|black)$", "cg": r"^(up|down|left|right|\d+(\.\d+)?)$", "pic": r"^(left|center|right|above|push)$",
+OPT = {"bg": r"^(fade|cut|black)$", "cg": r"^(up|down|left|right|pic|\d+(\.\d+)?)$", "pic": r"^(left|center|right|above|push)$",
        "bgm": r"^\d+(\.\d+)?$", "se": r"^(loop|\d+(\.\d+)?)$", "voice": r"^$"}
 BIG_MB = 3.0
 
@@ -62,10 +62,16 @@ def collect(all_assets):
     for k, d in (("titleBg", "bg"), ("titleLogo", "bg"), ("titleSubLogo", "bg"), ("titleBgm", "bgm")):
         if cfg.get(k):
             add(f"assets/{d}/{cfg[k]}", f"index.json 的 {k}")
+    for t in cfg.get("titleThemes", []):                    # 全收集後可以更換的標題桌布與音樂
+        for k, d in (("bg", "bg"), ("bgm", "bgm")):
+            if t.get(k):
+                add(f"assets/{d}/{t[k]}", f"index.json 的標題主題「{t.get('name', '')}」")
     hover = cfg["uiHoverSe"] if "uiHoverSe" in cfg else "ui_hover.wav"
     if hover:
         add(f"assets/se/{hover}", "按鈕移入音效")
     add("chapters/index.json", "章節清單")
+    for d in ("up", "down"):
+        add(f"assets/se/gauge/2_caramel_drop_{d}.wav", "計量表音效")
     # 鑑賞模式：鎖頭圖、縮圖（assets/cg/thumbs/）、gallery.json（有的話）
     for extra in ("assets/items/locker_2.png", "gallery.json"):
         if (ROOT / extra).exists():

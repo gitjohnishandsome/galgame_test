@@ -5,6 +5,9 @@
   "titleLogo": "7O7W3.webp",
   "titleSubLogo": "IGSTD.webp",
   "titleBgm": "House_of_Nightmare.mp3",
+  "titleThemes": [
+    { "name": "診療室（佔位）", "bg": "room.webp", "bgm": "不穏.mp3" }
+  ],
   "uiHoverSe": "422836__gamedevc__g_ui_button_hover_1.wav",
   "chapters": [
     {
@@ -23,5 +26,9 @@
       "id": "ch4",
       "title": "失蹤"
     }
-  ]
+  ],
+  "endingHints": {
+    "一通電話": "第一章，有人打來的那通電話",
+    "尚未結案": "一路看到最後"
+  }
 }

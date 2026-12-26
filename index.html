@@ -18,6 +18,19 @@
 
   <div id="pic"><img id="pic-prev" alt=""><img id="pic-img" alt=""></div>
   <div id="fx"></div>
+  <div id="gauge" hidden>
+    <svg viewBox="284 102 112 72" aria-hidden="true">
+      <clipPath id="gauge-eye"><path d="M286 134q54-56 108 0q-54 56-108 0z"/></clipPath>
+      <g clip-path="url(#gauge-eye)">
+        <rect x="286" y="100" width="108" height="66" fill="#f4eee2"/>
+        <circle cx="340" cy="134" r="21" fill="#c9771c"/><circle cx="340" cy="134" r="10" fill="#14121a"/><circle cx="348" cy="126" r="4" fill="#fff"/>
+        <path id="gauge-lid" d="M286 30h108v68q-54 16-108 0z" fill="#8a5a22" stroke="#ffd27a" stroke-width="2"/>
+      </g>
+      <path d="M286 134q54-56 108 0q-54 56-108 0z" fill="none" stroke="#ffd27a" stroke-width="2.5"/>
+      <path id="gauge-lash" d="M286 134q54 34 108 0M304 147l-5 9M322 153l-2 11M340 151v12M358 153l2 11M376 147l5 9" fill="none" stroke="#ffd27a" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>
+    <div class="gauge-bar"><i id="gauge-fill"></i></div>
+  </div>
 
   <div id="chapter-title"></div>
   <div id="marquee"><i class="mq-bar t"></i><i class="mq-bar b"></i><div class="mq-c"><div class="mq-t"></div></div></div>
@@ -86,9 +99,11 @@
       <div class="gal-line"></div>
       <div class="gal-body">
         <nav class="gal-menu">
-          <button data-gal="cg" class="on">CG 鑑賞</button>
+          <button data-gal="sum" class="on">總進度</button>
+          <button data-gal="cg">CG 鑑賞</button>
           <button data-gal="end">結局一覽</button>
           <button data-gal="ch">章節選擇</button>
+          <button data-gal="scene">回想場景</button>
           <button data-gal="room">小房間</button>
           <button data-gal="back" class="back">返回</button>
         </nav>

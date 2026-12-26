@@ -52,7 +52,7 @@ function classify() {
 // 指令裡的檔名可以含空白、括號（下載來的音效常常這樣）：@se My Rain (Free).wav loop
 // 做法：把檔名後面的「選項」（loop、秒數、cut、left…）拿掉，剩下的就是檔名，空白與括號轉成網址用的 %20 %28 %29，
 // 之後所有地方都當一個沒有空白的檔名使用
-const FILE_OPT = { bg: /^(fade|cut|black)$/, cg: /^(up|down|left|right|\d+(\.\d+)?)$/, pic: /^(left|center|right|above|push)$/, bgm: /^\d+(\.\d+)?$/, se: /^(loop|\d+(\.\d+)?)$/, voice: /^$/ };
+const FILE_OPT = { bg: /^(fade|cut|black)$/, cg: /^(up|down|left|right|pic|\d+(\.\d+)?)$/, pic: /^(left|center|right|above|push)$/, bgm: /^\d+(\.\d+)?$/, se: /^(loop|\d+(\.\d+)?)$/, voice: /^$/ };
 const encName = s => s.replace(/ /g, '%20').replace(/\(/g, '%28').replace(/\)/g, '%29');
 function normArg(cmd, arg) {
   if (!(cmd in FILE_OPT) || !arg) return arg;
@@ -94,7 +94,7 @@ function picState(a, cur) {
   return { name: a[0], pos, above: a.includes('above'), prev: push && cur ? cur.name : null };
 }
 // @cg 的運鏡選項（和 engine.js 的 cgFxOf 一樣）
-const cgFxOf = a => { const dir = a.slice(1).find(x => /^(up|down|left|right)$/.test(x)); return dir ? { dir, sec: Number(a.slice(1).find(x => /^\d/.test(x))) || 8 } : null; };
+const cgFxOf = a => { const dir = a.slice(1).find(x => /^(up|down|left|right)$/.test(x)); return dir ? { dir, sec: Number(a.slice(1).find(x => /^\d/.test(x))) || 8, pic: a.includes('pic') } : null; };
 const CG_FX = [['', '不運鏡（靜止）'], ['up', '由下往上'], ['down', '由上往下'], ['right', '由左往右'], ['left', '由右往左']];
 const blankV = () => ({ bg: null, cg: null, cgFx: null, pic: null, bgm: null, loops: [], spr: { left: null, center: null, right: null } });
 function applyCmd(V, c) {
@@ -490,19 +490,45 @@ function showFlowModal(kind, i) {
 }
 
 // ----- 標籤：新增、改名（連同所有引用一起改）-----
-function addLabel() {
+function addLabel(at0, from) {
   const name = (prompt('新標籤的名稱（不能含空白或 * @ # < > / \\）：') || '').trim();
   if (!name) return;
   if (!LABEL_OK.test(name)) { alert('標籤名稱不能含空白或 * @ # < > / \\ 等符號'); return; }
   if (name in labelMap()) { alert('已經有這個標籤了'); return; }
-  mutate(() => { const at = flowInsertPos(); lines.splice(at, 0, '', `*${name}`); sel = at + 1; });
+  let note = '';
+  mutate(() => {
+    let at = at0 === undefined ? flowInsertPos() : at0;
+    if (from) {                                             // 從來源段落自動接一行 @jump 到新段落
+      let last = from.end; while (last >= from.start && (kinds[last] === 'blank' || kinds[last] === 'comment')) last--;
+      if (last >= (from.label === null ? from.start : from.start + 1) && !isTerminator(last)) { lines.splice(last + 1, 0, `@jump ${name}`); at++; note = `，並在「${from.name}」結尾加了 @jump ${name}`; }
+      else note = last >= (from.label === null ? from.start : from.start + 1) ? `（「${from.name}」已經是跳轉、選項或結局結尾，沒有自動接線，請自己加）` : `（「${from.name}」還是空的，沒有自動接線）`;
+    }
+    lines.splice(at, 0, '', `*${name}`); sel = at + 1;
+  });
+  if (from) status(`已新增段落「${name}」${note}。還沒存檔，按儲存才會寫進檔案`, 'ok');
+  refreshOutline();
 }
-function renameLabel(i) {
+// 其他章節有沒有引用這一章的這個標籤（@jump 章/標籤、-> 章/標籤、@chapter 章 標籤）：只檢查、列出，不會去改別的章節檔
+async function outsideRefs(label) {
+  const hits = [];
+  for (const c of (cfg && cfg.chapters) || []) {
+    if (c.id === chapterId) continue;
+    let text; try { text = (await api('/api/chapter/' + encodeURIComponent(c.id))).text.replace(/\r\n/g, '\n'); } catch (e) { continue; }
+    text.split('\n').forEach((l, n) => {
+      const t = l.trim();
+      if (t.includes(chapterId + '/' + label) || new RegExp('^@chapter\\s+' + chapterId + '\\s+' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$').test(t)) hits.push(`${c.id} 第 ${n + 1} 行：${t}`);
+    });
+  }
+  return hits;
+}
+async function renameLabel(i) {
   const old = labelName(lines[i]);
   const nn = (prompt(`把標籤「${old}」改名為（所有跳轉到它的地方會一起更新）：`, old) || '').trim();
   if (!nn || nn === old) return;
   if (!LABEL_OK.test(nn)) { alert('標籤名稱不能含空白或 * @ # < > / \\ 等符號'); return; }
   if (nn in labelMap()) { alert('已經有這個標籤了'); return; }
+  const out = await outsideRefs(old);
+  if (out.length && !confirm(`其他章節有 ${out.length} 處引用「${old}」，改名後那些地方會找不到標籤（我不會去改別的章節檔）：\n\n${out.slice(0, 8).join('\n')}${out.length > 8 ? '\n…' : ''}\n\n還是要改名嗎？`)) return;
   let n = 0;
   mutate(() => {
     lines[i] = '*' + nn;
@@ -514,7 +540,8 @@ function renameLabel(i) {
       n++;
     });
   });
-  status(`標籤已改名，同步更新 ${n} 處跳轉`, 'ok');
+  status(`標籤已改名，同步更新 ${n} 處跳轉（還沒存檔，按儲存才會寫進檔案）`, 'ok');
+  refreshOutline();
 }
 function addFlow(kind) {
   if (kind === 'choice') showChoiceModal(null);
@@ -1220,7 +1247,11 @@ function renderAssets() {
   const V = stateAt(displayIndex(sel));
   const isImg = n => /\.(webp|png|jpe?g|svg|gif)$/i.test(n);
   if (tab === 'bg' || tab === 'cg') {
-    const list = sortAssets((assets[tab] || []).filter(a => isImg(a.name)));
+    // 鑑賞模式的縮圖（thumbs/ 裡、外面另有同名正式版的圖）不列出來，免得套用到模糊的版本；檔案還在。
+    // thumbs/ 裡沒有正式版的圖是放在那裡的原圖，照樣列出
+    const stem = n => n.replace(/^.*\//, '').replace(/\.[^.]+$/, '');
+    const full = new Set((assets[tab] || []).filter(a => !a.name.startsWith('thumbs/')).map(a => stem(a.name)));
+    const list = sortAssets((assets[tab] || []).filter(a => isImg(a.name) && !(tab === 'cg' && a.name.startsWith('thumbs/') && full.has(stem(a.name)))));
     if (!list.length) { box.innerHTML = '<div class="empty">這個資料夾還沒有圖片</div>'; return; }
     if (tab === 'bg') {
       const offRow = document.createElement('div'); offRow.className = 'row';
@@ -1530,6 +1561,27 @@ function buildGraph() {
   secs.forEach((s, n) => { if (n + 1 < secs.length && s.content && !s.terminal) s.edges.push({ to: secs[n + 1].name, label: '', kind: 'next', line: s.end }); });
   return { secs: secs.filter((s, n) => s.content || n > 0), byName };
 }
+function refreshOutline() { if (!$('#outline-modal').hidden) showOutline(); }
+// 在總覽新增段落：放在目前選取那一段的後面（沒有選取就放章末），並在那一段結尾自動加 @jump 接過去（已經是跳轉／選項／結局結尾就不加）；改名／新增都只改編輯器內容，按儲存才寫進檔案
+// 刪除段落：整段（從 *標籤 到下一個標籤之前）從編輯器移除；指向它的跳轉不會被刪，會變成紅色的「找不到標籤」。可 Ctrl+Z 復原，按儲存才寫進檔案
+async function deleteSection(sec) {
+  const name = sec.name, cnt = Math.max(0, sec.end - sec.start + 1);
+  const mine = refsTo(name);
+  const out = await outsideRefs(name);
+  const msg = `刪除段落「${name}」（第 ${sec.start + 1}–${sec.end + 1} 行，共 ${cnt} 行）？\n`
+    + (mine.length ? `\n這一章有 ${mine.length} 處跳轉指向它，刪掉後那些跳轉會找不到標籤（不會自動刪除，總覽裡會顯示成紅色）。` : '\n沒有任何跳轉指向它。')
+    + (out.length ? `\n其他章節還有 ${out.length} 處引用它：\n${out.slice(0, 6).join('\n')}${out.length > 6 ? '\n…' : ''}` : '')
+    + '\n\n刪除後可以用 Ctrl+Z 復原；按「儲存」才會真的寫進檔案。';
+  if (!confirm(msg)) return;
+  mutate(() => { lines.splice(sec.start, cnt); sel = Math.max(0, Math.min(sec.start, lines.length - 1)); });
+  status(`已刪除段落「${name}」（${cnt} 行）${mine.length ? `；還有 ${mine.length} 處跳轉指向它，請處理` : ''}。還沒存檔，按儲存才會寫進檔案`, mine.length ? 'err' : 'ok');
+  refreshOutline();
+}
+function addOutlineSection() {
+  const { secs } = buildGraph();
+  const s = secs.find(x => sel >= x.start && sel <= x.end);
+  addLabel(s ? s.end + 1 : lines.length, s || null);
+}
 function showOutline() {
   const { secs, byName } = buildGraph();
   const W = 200, H = 70, GX = 110, GY = 26, PAD = 24;
@@ -1602,6 +1654,18 @@ function showOutline() {
     const t3 = mk('text', { x: 12, y: 60, 'font-size': 11, fill: ending ? '#6fd6a0' : orphan ? '#ff9a9a' : '#6b7690' }, g); t3.textContent = trunc(badges, 22);
     const tip = mk('title', {}, g); tip.textContent = `${s.name}（第 ${s.start + 1}–${s.end + 1} 行）\n${first}`;
     g.onclick = () => { sel = s.first >= 0 ? s.first : s.start; $('#outline-modal').hidden = true; renderAll(); };
+    if (s.label !== null) {                                            // 開頭段落沒有標籤，不能改名
+      const rn = mk('g', { transform: `translate(${W - 26},4)`, style: 'cursor:pointer' }, g);
+      mk('rect', { width: 22, height: 20, rx: 5, fill: '#10131c', stroke: '#4a5575' }, rn);
+      const ic = mk('text', { x: 11, y: 15, 'text-anchor': 'middle', 'font-size': 12, fill: '#9fb4e8' }, rn); ic.textContent = '✎';
+      const rt = mk('title', {}, rn); rt.textContent = '改名（所有跳轉一起更新）';
+      rn.onclick = ev => { ev.stopPropagation(); renameLabel(s.label); };
+      const dl = mk('g', { transform: `translate(${W - 52},4)`, style: 'cursor:pointer' }, g);
+      mk('rect', { width: 22, height: 20, rx: 5, fill: '#10131c', stroke: '#6b3a40' }, dl);
+      const di = mk('text', { x: 11, y: 15, 'text-anchor': 'middle', 'font-size': 12, fill: '#ff9a9a' }, dl); di.textContent = '🗑';
+      const dt = mk('title', {}, dl); dt.textContent = '刪除這個段落（可復原）';
+      dl.onclick = ev => { ev.stopPropagation(); deleteSection(s); };
+    }
   });
   missing.forEach(n => {
     const p = pos['?' + n];
@@ -1612,10 +1676,11 @@ function showOutline() {
   });
   const box = $('#outline-body'); box.textContent = ''; box.appendChild(svg);
   const info = $('#outline-info');
-  info.textContent = `共 ${secs.length} 個段落。` + (missing.length ? `⚠ ${missing.length} 個跳轉目標找不到。` : '') + '點任何一個方塊，會跳到那一段的第一句。';
+  info.textContent = `共 ${secs.length} 個段落。` + (missing.length ? `⚠ ${missing.length} 個跳轉目標找不到。` : '') + '點方塊跳到那一段的第一句；方塊右上角 ✎ 改名、🗑 刪除。改完要按「儲存」才會寫進檔案。';
   $('#outline-modal').hidden = false;
 }
 $('#btn-outline').onclick = showOutline;
+$('#outline-add').onclick = addOutlineSection;
 $('#outline-close').onclick = () => { $('#outline-modal').hidden = true; };
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#outline-modal').hidden) { e.preventDefault(); $('#outline-modal').hidden = true; } }, true);
 
@@ -2195,12 +2260,6 @@ async function ensureSavedBeforeWriter() {
   if (isDirty()) { status('這一章還沒有儲存成功，所以沒有開啟寫作工具', 'err'); return false; }
   return true;
 }
-async function openWriter() {
-  if (!chapterId) return;
-  if (!(await ensureSavedBeforeWriter())) return;
-  sendToWriter();
-}
-$('#btn-towriter').onclick = openWriter;
 // 把所有章節一次搬到寫作工具（每章一份草稿，草稿名 = 章節 id，之後在寫作工具按 Ctrl+S 逐章同步回檔案）
 async function sendAllToWriter() {
   if (!cfg || !cfg.chapters.length) return;
